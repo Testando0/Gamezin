@@ -1,0 +1,55 @@
+name: Build REDGOV APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Restore debug keystore and Gradle permissions
+        run: |
+          if [ -f debug.keystore.base64 ]; then
+            base64 -d debug.keystore.base64 > debug.keystore
+          fi
+          chmod +x gradlew
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build Debug APK
+        run: ./gradlew assembleDebug --no-daemon
+
+      - name: Prepare APK filename
+        run: cp app/build/outputs/apk/debug/app-debug.apk REDGOV-GhostCity.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: REDGOV-GhostCity-APK
+          path: REDGOV-GhostCity.apk
+
+      - name: Publish APK to Latest Release (1-tap mobile download)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest REDGOV-GhostCity.apk --clobber
+          else
+            gh release create latest REDGOV-GhostCity.apk --target "${{ github.sha }}" --title "REDGOV GhostCity (APK)" --notes "Build automático do APK Android pelo GitHub Actions."
+          fi
