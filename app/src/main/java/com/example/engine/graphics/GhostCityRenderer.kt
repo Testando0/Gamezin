@@ -1,0 +1,1264 @@
+package com.example.engine.graphics
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RadialGradient
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.opengl.GLES32
+import android.opengl.GLSurfaceView
+import android.opengl.GLUtils
+import com.example.engine.math.Mat4
+import com.example.engine.math.Vec3
+import com.example.game.model.MaterialKind
+import com.example.game.model.NpcMood
+import com.example.game.model.NpcState
+import com.example.game.model.PlayerPosture
+import com.example.game.model.PlayerState
+import com.example.game.model.ProjectedNametag
+import com.example.game.model.RemotePlayerState
+import com.example.game.model.VehicleState
+import com.example.game.simulation.GameSimulation
+import com.example.game.world.GhostCityWorld
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.opengles.GL10
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.sin
+
+class GhostCityRenderer(
+  private val context: Context,
+  private val world: GhostCityWorld,
+  private val simulation: GameSimulation,
+) : GLSurfaceView.Renderer {
+
+  // Lazily compiled GL programs so first-frame startup completes well under SurfaceSyncGroup's 1000ms window
+  private var worldProgram = 0
+  private var fastWorldProgram = 0
+  private var shadowProgram = 0
+  private var blobProgram = 0
+  private var signProgram = 0
+  private var skyProgram = 0
+  private var fastSkyProgram = 0
+  private var postProgram = 0
+
+  private class WorldUniforms(program: Int) {
+    val uModel = GLES32.glGetUniformLocation(program, "uModel")
+    val uViewProj = GLES32.glGetUniformLocation(program, "uViewProj")
+    val uLightSpaceMatrix = GLES32.glGetUniformLocation(program, "uLightSpaceMatrix")
+    val uBaseColor = GLES32.glGetUniformLocation(program, "uBaseColor")
+    val uMaterialKindF = GLES32.glGetUniformLocation(program, "uMaterialKindF")
+    val uEmissive = GLES32.glGetUniformLocation(program, "uEmissive")
+    val uUseVertexColor = GLES32.glGetUniformLocation(program, "uUseVertexColor")
+    val uCameraPos = GLES32.glGetUniformLocation(program, "uCameraPos")
+    val uSunDir = GLES32.glGetUniformLocation(program, "uSunDir")
+    val uFogColor = GLES32.glGetUniformLocation(program, "uFogColor")
+    val uFogStart = GLES32.glGetUniformLocation(program, "uFogStart")
+    val uFogEnd = GLES32.glGetUniformLocation(program, "uFogEnd")
+    val uTime = GLES32.glGetUniformLocation(program, "uTime")
+    val uUseDynamicShadows = GLES32.glGetUniformLocation(program, "uUseDynamicShadows")
+    val uUseReflections = GLES32.glGetUniformLocation(program, "uUseReflections")
+    val uEnhancedAmbient = GLES32.glGetUniformLocation(program, "uEnhancedAmbient")
+    val uShadowMap = GLES32.glGetUniformLocation(program, "uShadowMap")
+    val uShadowTexelSize = GLES32.glGetUniformLocation(program, "uShadowTexelSize")
+  }
+
+  private var worldU: WorldUniforms? = null
+  private var fastWorldU: WorldUniforms? = null
+
+  private var uShadowModel = -1
+  private var uShadowLightMat = -1
+  private var uBlobModel = -1
+  private var uBlobVp = -1
+  private var uBlobAlpha = -1
+  private var uSignModel = -1
+  private var uSignVp = -1
+  private var uSignTex = -1
+  private var signTextureId = 0
+  private var uSkyVp = -1
+  private var uSkySun = -1
+  private var uSkyTime = -1
+  private var uFastSkyVp = -1
+  private var uFastSkySun = -1
+  private var uPostScene = -1
+  private var uPostDepth = -1
+  private var uPostTexel = -1
+  private var uPostFxaa = -1
+  private var uPostSsao = -1
+  private var uPostBloom = -1
+  private var uPostVol = -1
+  private var uPostSunPos = -1
+  private var uPostSunVis = -1
+
+  // GPU Meshes
+  private lateinit var batchedStaticWorldMesh: GpuMesh
+  private lateinit var cubeMesh: GpuMesh
+  private lateinit var sphereMesh: GpuMesh
+  private lateinit var cylinderMesh: GpuMesh
+  private lateinit var quadXzMesh: GpuMesh
+  private lateinit var quadXyMesh: GpuMesh
+  private lateinit var heartMesh: GpuMesh
+  private lateinit var torusMesh: GpuMesh
+  private var screenQuadVao = 0
+
+  // Optional .glb overrides
+  private var customPlazaGlb: GlbAssetLoader.LoadedGlbMesh? = null
+  private var customPlayerGlb: GlbAssetLoader.LoadedGlbMesh? = null
+  private var customCarGlb: GlbAssetLoader.LoadedGlbMesh? = null
+
+  // Shadow Map FBO
+  private var shadowFbo = 0
+  private var shadowDepthTex = 0
+  private var currentShadowSize = 0
+
+  // Scaled Scene FBO (supports 0.55x glBlitFramebuffer in LEVE and FXAA/SSAO/Bloom in MEDIO/MAXIMO)
+  private var sceneFbo = 0
+  private var sceneColorTex = 0
+  private var sceneDepthTex = 0
+  private var sceneWidth = 0
+  private var sceneHeight = 0
+
+  private var surfaceWidth = 1280
+  private var surfaceHeight = 720
+
+  // Reusable matrices (zero per-frame allocations)
+  private val identityMatrix = Mat4.identity()
+  private val projMatrix = FloatArray(16)
+  private val viewMatrix = FloatArray(16)
+  private val viewProjMatrix = FloatArray(16)
+  private val viewNoTrans = FloatArray(16)
+  private val viewProjNoTrans = FloatArray(16)
+  private val lightViewMatrix = FloatArray(16)
+  private val lightProjMatrix = FloatArray(16)
+  private val lightSpaceMatrix = FloatArray(16)
+  private val modelMatrix = FloatArray(16)
+
+  private val sunDir = Vec3(0.45f, 0.82f, 0.35f).normalized()
+  private val fogColor = floatArrayOf(0.58f, 0.75f, 0.90f)
+
+  private var activeWorldProgram = 0
+  private var activeUModel = -1
+  private var activeUBaseColor = -1
+  private var activeUMatKind = -1
+  private var activeUEmissive = -1
+  private var activeUUseVertColor = -1
+
+  private var lastFrameNanos = System.nanoTime()
+  private var fpsAccumTime = 0f
+  private var fpsFrames = 0
+  private var renderedFrameCount = 0
+
+  override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+    GLES32.glEnable(GLES32.GL_DEPTH_TEST)
+    GLES32.glEnable(GLES32.GL_CULL_FACE)
+    GLES32.glCullFace(GLES32.GL_BACK)
+
+    renderedFrameCount = 0
+    worldProgram = 0
+    fastWorldProgram = 0
+    shadowProgram = 0
+    blobProgram = 0
+    signProgram = 0
+    signTextureId = 0
+    skyProgram = 0
+    fastSkyProgram = 0
+    postProgram = 0
+    shadowFbo = 0
+    shadowDepthTex = 0
+    currentShadowSize = 0
+    sceneFbo = 0
+    sceneColorTex = 0
+    sceneDepthTex = 0
+    sceneWidth = 0
+    sceneHeight = 0
+
+    // Always compile ONLY the lightweight fast shaders on surface creation so Frame 0
+    // swaps immediately well inside Android's 1000ms SurfaceSyncGroup window.
+    ensureFastShaders()
+
+    batchedStaticWorldMesh = StaticWorldBatchBuilder.build(world)
+    cubeMesh = ProceduralMeshFactory.createUnitCube()
+    sphereMesh = ProceduralMeshFactory.createSphere(8, 12)
+    cylinderMesh = ProceduralMeshFactory.createCylinder(12)
+    quadXzMesh = ProceduralMeshFactory.createQuadXZ()
+    quadXyMesh = ProceduralMeshFactory.createQuadXY()
+    heartMesh = ProceduralMeshFactory.createSculptedHeart(28)
+    torusMesh = ProceduralMeshFactory.createTorusRing(0.5f, 0.032f, 22, 6)
+    screenQuadVao = createFullscreenQuadVao()
+    signTextureId = createMonumentSignTexture()
+
+    // Only attempt .glb parsing if user actually added custom files under assets/models/
+    val modelFiles = try { context.assets.list("models") } catch (_: Exception) { null }
+    if (modelFiles != null && modelFiles.isNotEmpty()) {
+      customPlazaGlb = GlbAssetLoader.tryLoadFromAssets(context, "models/ghostcity_plaza.glb")
+      customPlayerGlb = GlbAssetLoader.tryLoadFromAssets(context, "models/protagonist.glb")
+      customCarGlb = GlbAssetLoader.tryLoadFromAssets(context, "models/car_sedan.glb")
+    }
+
+    lastFrameNanos = System.nanoTime()
+  }
+
+  private fun ensureFastShaders() {
+    if (fastWorldProgram == 0) {
+      fastWorldProgram = ShaderPrograms.compileProgram(ShaderPrograms.WORLD_FAST_VERTEX_SHADER, ShaderPrograms.WORLD_FAST_FRAGMENT_SHADER)
+      fastWorldU = WorldUniforms(fastWorldProgram)
+    }
+    if (fastSkyProgram == 0) {
+      fastSkyProgram = ShaderPrograms.compileProgram(ShaderPrograms.SKY_VERTEX_SHADER, ShaderPrograms.SKY_FAST_FRAGMENT_SHADER)
+      uFastSkyVp = GLES32.glGetUniformLocation(fastSkyProgram, "uViewProjNoTrans")
+      uFastSkySun = GLES32.glGetUniformLocation(fastSkyProgram, "uSunDir")
+    }
+    if (blobProgram == 0) {
+      blobProgram = ShaderPrograms.compileProgram(ShaderPrograms.BLOB_VERTEX_SHADER, ShaderPrograms.BLOB_FRAGMENT_SHADER)
+      uBlobModel = GLES32.glGetUniformLocation(blobProgram, "uModel")
+      uBlobVp = GLES32.glGetUniformLocation(blobProgram, "uViewProj")
+      uBlobAlpha = GLES32.glGetUniformLocation(blobProgram, "uAlpha")
+    }
+    if (signProgram == 0) {
+      signProgram = ShaderPrograms.compileProgram(ShaderPrograms.SIGN_VERTEX_SHADER, ShaderPrograms.SIGN_FRAGMENT_SHADER)
+      uSignModel = GLES32.glGetUniformLocation(signProgram, "uModel")
+      uSignVp = GLES32.glGetUniformLocation(signProgram, "uViewProj")
+      uSignTex = GLES32.glGetUniformLocation(signProgram, "uSignTex")
+    }
+  }
+
+  /**
+   * Incrementally compiles one heavy shader program per frame after Frame 0 has already
+   * been presented to SurfaceFlinger, preventing startup stalls on slower GPUs/emulators.
+   */
+  private fun stepIncrementalHighQualityShaders(): Boolean {
+    if (worldProgram == 0) {
+      worldProgram = ShaderPrograms.compileProgram(ShaderPrograms.WORLD_VERTEX_SHADER, ShaderPrograms.WORLD_FRAGMENT_SHADER)
+      worldU = WorldUniforms(worldProgram)
+      return false
+    }
+    if (skyProgram == 0) {
+      skyProgram = ShaderPrograms.compileProgram(ShaderPrograms.SKY_VERTEX_SHADER, ShaderPrograms.SKY_FRAGMENT_SHADER)
+      uSkyVp = GLES32.glGetUniformLocation(skyProgram, "uViewProjNoTrans")
+      uSkySun = GLES32.glGetUniformLocation(skyProgram, "uSunDir")
+      uSkyTime = GLES32.glGetUniformLocation(skyProgram, "uTime")
+      return false
+    }
+    if (shadowProgram == 0) {
+      shadowProgram = ShaderPrograms.compileProgram(ShaderPrograms.SHADOW_VERTEX_SHADER, ShaderPrograms.SHADOW_FRAGMENT_SHADER)
+      uShadowModel = GLES32.glGetUniformLocation(shadowProgram, "uModel")
+      uShadowLightMat = GLES32.glGetUniformLocation(shadowProgram, "uLightSpaceMatrix")
+      return false
+    }
+    if (postProgram == 0) {
+      postProgram = ShaderPrograms.compileProgram(ShaderPrograms.POST_VERTEX_SHADER, ShaderPrograms.POST_FRAGMENT_SHADER)
+      uPostScene = GLES32.glGetUniformLocation(postProgram, "uSceneTex")
+      uPostDepth = GLES32.glGetUniformLocation(postProgram, "uDepthTex")
+      uPostTexel = GLES32.glGetUniformLocation(postProgram, "uTexelSize")
+      uPostFxaa = GLES32.glGetUniformLocation(postProgram, "uUseFxaa")
+      uPostSsao = GLES32.glGetUniformLocation(postProgram, "uUseSsao")
+      uPostBloom = GLES32.glGetUniformLocation(postProgram, "uUseBloom")
+      uPostVol = GLES32.glGetUniformLocation(postProgram, "uUseVolumetric")
+      uPostSunPos = GLES32.glGetUniformLocation(postProgram, "uSunScreenPos")
+      uPostSunVis = GLES32.glGetUniformLocation(postProgram, "uSunVisible")
+      return false
+    }
+    return true
+  }
+
+  override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
+    surfaceWidth = width.coerceAtLeast(1)
+    surfaceHeight = height.coerceAtLeast(1)
+    GLES32.glViewport(0, 0, surfaceWidth, surfaceHeight)
+  }
+
+  override fun onDrawFrame(gl: GL10?) {
+    val now = System.nanoTime()
+    val rawDt = (now - lastFrameNanos) / 1_000_000_000f
+    lastFrameNanos = now
+    val dt = rawDt.coerceIn(0.001f, 0.05f)
+
+    val frame = simulation.step(dt)
+    val requestedPreset = frame.graphicsPreset
+
+    // During the initial window launch sync (~first 30 frames), render with lightweight
+    // fast shaders directly to FBO 0 so WindowManager & ViewRootImpl never contend with
+    // heavy shader compilation or offscreen FBO allocation.
+    val preset = if (renderedFrameCount < 30) {
+      GraphicsPreset.LEVE
+    } else if (!requestedPreset.useFastShader) {
+      val ready = stepIncrementalHighQualityShaders()
+      if (ready) requestedPreset else GraphicsPreset.LEVE
+    } else {
+      requestedPreset
+    }
+    renderedFrameCount++
+
+    fpsAccumTime += dt
+    fpsFrames++
+    if (fpsAccumTime >= 0.5f) {
+      val measuredFps = (fpsFrames / fpsAccumTime).toInt().coerceAtLeast(1)
+      simulation.updateMeasuredFps(measuredFps)
+      fpsAccumTime = 0f
+      fpsFrames = 0
+    }
+
+    if (preset.useDynamicShadows && currentShadowSize != preset.shadowMapSize) {
+      rebuildShadowFbo(preset.shadowMapSize)
+    }
+
+    val targetSceneW = (surfaceWidth * preset.surfaceScale).toInt().coerceAtLeast(320)
+    val targetSceneH = (surfaceHeight * preset.surfaceScale).toInt().coerceAtLeast(180)
+    val useScaledFbo = renderedFrameCount > 30 && (preset.surfaceScale < 0.99f || preset.useOffscreenPostProcess)
+    if (useScaledFbo && (sceneWidth != targetSceneW || sceneHeight != targetSceneH)) {
+      rebuildSceneFbo(targetSceneW, targetSceneH)
+    }
+
+    val aspect = surfaceWidth.toFloat() / surfaceHeight.toFloat()
+    Mat4.perspective(58f, aspect, 0.25f, preset.viewDistance, projMatrix)
+    Mat4.lookAt(frame.cameraPos, frame.cameraTarget, Vec3.UP, viewMatrix)
+    Mat4.multiply(viewProjMatrix, projMatrix, viewMatrix)
+
+    viewMatrix.copyInto(viewNoTrans)
+    viewNoTrans[12] = 0f; viewNoTrans[13] = 0f; viewNoTrans[14] = 0f
+    Mat4.multiply(viewProjNoTrans, projMatrix, viewNoTrans)
+
+    updateProjectedNametags(frame, preset.viewDistance)
+
+    if (preset.useDynamicShadows) {
+      val focus = frame.cameraTarget
+      val sunPos = Vec3(focus.x + sunDir.x * 55f, focus.y + sunDir.y * 55f, focus.z + sunDir.z * 55f)
+      Mat4.lookAt(sunPos, focus, Vec3.UP, lightViewMatrix)
+      Mat4.ortho(-36f, 36f, -36f, 36f, 5f, 120f, lightProjMatrix)
+      Mat4.multiply(lightSpaceMatrix, lightProjMatrix, lightViewMatrix)
+      if (shadowFbo != 0) {
+        renderShadowPass(frame)
+      }
+    }
+
+    if (useScaledFbo && sceneFbo != 0) {
+      GLES32.glBindFramebuffer(GLES32.GL_FRAMEBUFFER, sceneFbo)
+      GLES32.glViewport(0, 0, sceneWidth, sceneHeight)
+    } else {
+      GLES32.glBindFramebuffer(GLES32.GL_FRAMEBUFFER, 0)
+      GLES32.glViewport(0, 0, surfaceWidth, surfaceHeight)
+    }
+
+    GLES32.glClearColor(fogColor[0], fogColor[1], fogColor[2], 1f)
+    GLES32.glClear(GLES32.GL_COLOR_BUFFER_BIT or GLES32.GL_DEPTH_BUFFER_BIT)
+
+    renderSkyPass(frame.elapsedTime, preset)
+    renderWorldPass(frame, preset)
+
+    if (preset.useBlobShadows) {
+      renderBlobShadows(frame)
+    }
+
+    if (useScaledFbo && sceneFbo != 0) {
+      if (preset.useOffscreenPostProcess) {
+        renderPostProcessPass(preset, frame.cameraPos)
+      } else {
+        GLES32.glBindFramebuffer(GLES32.GL_READ_FRAMEBUFFER, sceneFbo)
+        GLES32.glBindFramebuffer(GLES32.GL_DRAW_FRAMEBUFFER, 0)
+        GLES32.glBlitFramebuffer(
+          0, 0, sceneWidth, sceneHeight,
+          0, 0, surfaceWidth, surfaceHeight,
+          GLES32.GL_COLOR_BUFFER_BIT,
+          GLES32.GL_LINEAR,
+        )
+        GLES32.glBindFramebuffer(GLES32.GL_FRAMEBUFFER, 0)
+      }
+    }
+  }
+
+  private fun renderShadowPass(frame: GameSimulation.RenderFrame) {
+    GLES32.glBindFramebuffer(GLES32.GL_FRAMEBUFFER, shadowFbo)
+    GLES32.glViewport(0, 0, currentShadowSize, currentShadowSize)
+    GLES32.glClear(GLES32.GL_DEPTH_BUFFER_BIT)
+    GLES32.glCullFace(GLES32.GL_FRONT)
+
+    GLES32.glUseProgram(shadowProgram)
+    GLES32.glUniformMatrix4fv(uShadowLightMat, 1, false, lightSpaceMatrix, 0)
+
+    GLES32.glUniformMatrix4fv(uShadowModel, 1, false, identityMatrix, 0)
+    batchedStaticWorldMesh.draw()
+
+    for (v in frame.vehicles) {
+      Mat4.trs(v.position.x, 0.85f, v.position.z, 0f, v.yawDeg, 0f, 2.1f, 1.3f, 4.3f, modelMatrix)
+      GLES32.glUniformMatrix4fv(uShadowModel, 1, false, modelMatrix, 0)
+      cubeMesh.draw()
+    }
+    if (frame.player.vehicleId == null) {
+      Mat4.trs(frame.player.position.x, frame.player.position.y + 0.9f, frame.player.position.z, 0f, frame.player.yawDeg, 0f, 0.65f, 1.7f, 0.55f, modelMatrix)
+      GLES32.glUniformMatrix4fv(uShadowModel, 1, false, modelMatrix, 0)
+      cubeMesh.draw()
+    }
+    for (npc in frame.npcs) {
+      Mat4.trs(npc.position.x, npc.position.y + 0.9f, npc.position.z, 0f, npc.yawDeg, 0f, 0.6f, 1.7f, 0.5f, modelMatrix)
+      GLES32.glUniformMatrix4fv(uShadowModel, 1, false, modelMatrix, 0)
+      cubeMesh.draw()
+    }
+    for (rp in frame.remotePlayers) {
+      if (rp.isInVehicle) {
+        Mat4.trs(rp.position.x, 0.85f, rp.position.z, 0f, rp.yawDeg, 0f, 2.1f, 1.3f, 4.3f, modelMatrix)
+      } else {
+        Mat4.trs(rp.position.x, rp.position.y + 0.9f, rp.position.z, 0f, rp.yawDeg, 0f, 0.65f, 1.7f, 0.55f, modelMatrix)
+      }
+      GLES32.glUniformMatrix4fv(uShadowModel, 1, false, modelMatrix, 0)
+      cubeMesh.draw()
+    }
+
+    GLES32.glCullFace(GLES32.GL_BACK)
+    GLES32.glBindFramebuffer(GLES32.GL_FRAMEBUFFER, 0)
+  }
+
+  private fun renderSkyPass(elapsedTime: Float, preset: GraphicsPreset) {
+    GLES32.glDepthFunc(GLES32.GL_LEQUAL)
+    GLES32.glDisable(GLES32.GL_CULL_FACE)
+
+    var drawn = false
+    if (preset.useFastShader) {
+      if (fastSkyProgram != 0) {
+        GLES32.glUseProgram(fastSkyProgram)
+        GLES32.glUniformMatrix4fv(uFastSkyVp, 1, false, viewProjNoTrans, 0)
+        GLES32.glUniform3f(uFastSkySun, sunDir.x, sunDir.y, sunDir.z)
+        drawn = true
+      }
+    } else if (skyProgram != 0) {
+      GLES32.glUseProgram(skyProgram)
+      GLES32.glUniformMatrix4fv(uSkyVp, 1, false, viewProjNoTrans, 0)
+      GLES32.glUniform3f(uSkySun, sunDir.x, sunDir.y, sunDir.z)
+      GLES32.glUniform1f(uSkyTime, elapsedTime)
+      drawn = true
+    }
+
+    if (drawn) {
+      cubeMesh.draw()
+    }
+
+    GLES32.glEnable(GLES32.GL_CULL_FACE)
+    GLES32.glDepthFunc(GLES32.GL_LESS)
+  }
+
+  private fun renderWorldPass(frame: GameSimulation.RenderFrame, preset: GraphicsPreset) {
+    val u = (if (preset.useFastShader) fastWorldU else worldU) ?: return
+    activeWorldProgram = if (preset.useFastShader) fastWorldProgram else worldProgram
+    if (activeWorldProgram == 0) return
+    activeUModel = u.uModel
+    activeUBaseColor = u.uBaseColor
+    activeUMatKind = u.uMaterialKindF
+    activeUEmissive = u.uEmissive
+    activeUUseVertColor = u.uUseVertexColor
+
+    GLES32.glUseProgram(activeWorldProgram)
+    GLES32.glUniformMatrix4fv(u.uViewProj, 1, false, viewProjMatrix, 0)
+    GLES32.glUniform3f(u.uCameraPos, frame.cameraPos.x, frame.cameraPos.y, frame.cameraPos.z)
+    GLES32.glUniform3f(u.uSunDir, sunDir.x, sunDir.y, sunDir.z)
+    GLES32.glUniform3f(u.uFogColor, fogColor[0], fogColor[1], fogColor[2])
+    GLES32.glUniform1f(u.uFogStart, preset.fogStart)
+    GLES32.glUniform1f(u.uFogEnd, preset.fogEnd)
+
+    if (!preset.useFastShader) {
+      GLES32.glUniformMatrix4fv(u.uLightSpaceMatrix, 1, false, lightSpaceMatrix, 0)
+      GLES32.glUniform1f(u.uTime, frame.elapsedTime)
+      GLES32.glUniform1i(u.uUseDynamicShadows, if (preset.useDynamicShadows) 1 else 0)
+      GLES32.glUniform1i(u.uUseReflections, if (preset.useReflections) 1 else 0)
+      GLES32.glUniform1i(u.uEnhancedAmbient, if (preset != GraphicsPreset.LEVE) 1 else 0)
+      if (preset.useDynamicShadows && shadowDepthTex != 0) {
+        GLES32.glActiveTexture(GLES32.GL_TEXTURE0)
+        GLES32.glBindTexture(GLES32.GL_TEXTURE_2D, shadowDepthTex)
+        GLES32.glUniform1i(u.uShadowMap, 0)
+        GLES32.glUniform1f(u.uShadowTexelSize, 1f / currentShadowSize.coerceAtLeast(512))
+      }
+    }
+
+    if (customPlazaGlb != null) {
+      val glb = customPlazaGlb!!
+      GLES32.glUniform1i(activeUUseVertColor, 0)
+      drawPart(glb.mesh, 0f, 0f, 0f, 0f, 0f, 0f, 1f, 1f, 1f, glb.baseColor[0], glb.baseColor[1], glb.baseColor[2], MaterialKind.MATTE_PLASTER, 0f)
+    } else {
+      GLES32.glUniform1i(activeUUseVertColor, 1)
+      GLES32.glUniformMatrix4fv(activeUModel, 1, false, identityMatrix, 0)
+      batchedStaticWorldMesh.draw()
+      GLES32.glUniform1i(activeUUseVertColor, 0)
+    }
+
+    val mz = world.monumentCenter.z
+    val bob = sin(frame.elapsedTime * 2.1f) * 0.14f
+    val heartSpin = sin(frame.elapsedTime * 0.65f) * 14f
+    GLES32.glDisable(GLES32.GL_CULL_FACE)
+    drawPart(heartMesh, 0f, 3.65f + bob, mz, 0f, heartSpin, 0f, 2.05f, 2.05f, 2.05f, 1.0f, 0.36f, 0.66f, MaterialKind.EMISSIVE_NEON, 0.76f)
+    GLES32.glEnable(GLES32.GL_CULL_FACE)
+
+    drawPart(torusMesh, 0f, 3.65f, mz, 0f, 24f, 28f, 4.95f, 4.95f, 4.95f, 0.94f, 0.94f, 0.96f, MaterialKind.CAR_METALLIC, 0.18f)
+    drawPart(torusMesh, 0f, 3.65f, mz, 0f, -24f, -28f, 4.95f, 4.95f, 4.95f, 0.94f, 0.94f, 0.96f, MaterialKind.CAR_METALLIC, 0.18f)
+
+    renderAnimatedFountain(frame.elapsedTime, preset.useFastShader)
+
+    val maxDistSq = preset.viewDistance * preset.viewDistance
+    for (v in frame.vehicles) {
+      val dx = v.position.x - frame.cameraPos.x
+      val dz = v.position.z - frame.cameraPos.z
+      if (dx * dx + dz * dz <= maxDistSq) {
+        renderVehicle(v, preset.useFastShader)
+      }
+    }
+
+    for (npc in frame.npcs) {
+      val dx = npc.position.x - frame.cameraPos.x
+      val dz = npc.position.z - frame.cameraPos.z
+      val distSq = dx * dx + dz * dz
+      if (distSq > maxDistSq) continue
+      val simplified = preset.useFastShader && distSq > 484f
+      renderNpc(npc, simplified)
+    }
+
+    for (rp in frame.remotePlayers) {
+      val dx = rp.position.x - frame.cameraPos.x
+      val dz = rp.position.z - frame.cameraPos.z
+      val distSq = dx * dx + dz * dz
+      if (distSq > maxDistSq) continue
+      val simplified = preset.useFastShader && distSq > 484f
+      renderRemotePlayer(rp, preset.useFastShader, simplified)
+    }
+
+    if (frame.player.vehicleId == null) {
+      renderProtagonist(frame.player)
+    }
+
+    renderMonumentSign()
+  }
+
+  private fun renderAnimatedFountain(elapsedTime: Float, fastMode: Boolean) {
+    val fx = world.fountainCenter.x
+    val fz = world.fountainCenter.z
+    val shimmer = 0.08f * sin(elapsedTime * 3.2f)
+
+    // Shimmering turquoise pool water & upper bowl water
+    drawPart(
+      cubeMesh,
+      fx, 0.38f, fz,
+      0f, 0f, 0f,
+      4.92f, 0.06f, 4.92f,
+      0.16f, 0.68f + shimmer, 0.88f + shimmer * 0.5f,
+      MaterialKind.GLASS_STOREFRONT,
+      0.26f,
+    )
+    drawPart(
+      cubeMesh,
+      fx, 0.39f, fz,
+      0f, 45f, 0f,
+      4.45f, 0.05f, 4.45f,
+      0.18f, 0.72f + shimmer, 0.90f,
+      MaterialKind.GLASS_STOREFRONT,
+      0.26f,
+    )
+    drawPart(
+      cubeMesh,
+      fx, 1.00f, fz,
+      0f, 0f, 0f,
+      1.95f, 0.05f, 1.95f,
+      0.24f, 0.78f + shimmer, 0.95f,
+      MaterialKind.GLASS_STOREFRONT,
+      0.30f,
+    )
+
+    // Central sparkling vertical water plume
+    val plumeCount = if (fastMode) 3 else 5
+    for (i in 0 until plumeCount) {
+      val phase = (elapsedTime * 1.45f + i.toFloat() / plumeCount) % 1.0f
+      val py = 1.32f + sin(phase * PI.toFloat()) * 0.58f
+      val dropScale = 0.14f + 0.06f * (1f - phase)
+      drawPart(
+        sphereMesh,
+        fx, py, fz,
+        0f, 0f, 0f,
+        dropScale, dropScale * 1.5f, dropScale,
+        0.84f, 0.96f, 1.00f,
+        MaterialKind.EMISSIVE_NEON,
+        0.55f,
+      )
+    }
+
+    // Arcing radial water jets splashing into the main basin
+    val jetArms = if (fastMode) 4 else 8
+    val dropletsPerArm = if (fastMode) 2 else 3
+    for (arm in 0 until jetArms) {
+      val angle = (2f * PI.toFloat() * arm) / jetArms
+      val dx = cos(angle)
+      val dz = sin(angle)
+      for (d in 0 until dropletsPerArm) {
+        val t = (elapsedTime * 1.15f + arm * 0.17f + d.toFloat() / dropletsPerArm) % 1.0f
+        val r = 0.35f + t * 1.55f
+        val arcY = 1.18f + 0.42f * sin(t * PI.toFloat()) - t * 0.78f
+        val sz = 0.11f * (1.0f - t * 0.35f)
+        drawPart(
+          sphereMesh,
+          fx + dx * r, arcY, fz + dz * r,
+          0f, 0f, 0f,
+          sz, sz, sz,
+          0.78f, 0.94f, 1.00f,
+          MaterialKind.EMISSIVE_NEON,
+          0.45f,
+        )
+      }
+    }
+  }
+
+  private fun renderMonumentSign() {
+    if (signProgram == 0 || signTextureId == 0) return
+    val mz = world.monumentCenter.z
+    GLES32.glDisable(GLES32.GL_CULL_FACE)
+    GLES32.glUseProgram(signProgram)
+    GLES32.glUniformMatrix4fv(uSignVp, 1, false, viewProjMatrix, 0)
+    GLES32.glActiveTexture(GLES32.GL_TEXTURE0)
+    GLES32.glBindTexture(GLES32.GL_TEXTURE_2D, signTextureId)
+    GLES32.glUniform1i(uSignTex, 0)
+
+    // Large South-facing front marquee right under the glowing GhostCity heart
+    Mat4.trs(0f, 1.02f, mz + 2.07f, 0f, 0f, 0f, 7.30f, 1.02f, 1f, modelMatrix)
+    GLES32.glUniformMatrix4fv(uSignModel, 1, false, modelMatrix, 0)
+    quadXyMesh.draw()
+
+    // North-facing back marquee
+    Mat4.trs(0f, 1.02f, mz - 2.07f, 0f, 180f, 0f, 7.30f, 1.02f, 1f, modelMatrix)
+    GLES32.glUniformMatrix4fv(uSignModel, 1, false, modelMatrix, 0)
+    quadXyMesh.draw()
+    GLES32.glEnable(GLES32.GL_CULL_FACE)
+  }
+
+  private fun createMonumentSignTexture(): Int {
+    val w = 1024
+    val h = 256
+    val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+
+    // Deep burgundy-obsidian sign backdrop matching the monument pedestal
+    canvas.drawColor(0xFF180711.toInt())
+
+    // Vibrant pink radial heart glow behind the lettering
+    val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      shader = RadialGradient(
+        w * 0.5f, h * 0.44f, w * 0.42f,
+        intArrayOf(0x88FF4FA4.toInt(), 0x22FF4FA4, 0x00180711),
+        floatArrayOf(0f, 0.55f, 1f),
+        Shader.TileMode.CLAMP,
+      )
+    }
+    canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), glowPaint)
+
+    // Main title: GHOSTCITY (extra bold, bright white with neon pink glow)
+    val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = 0xFFFFFFFF.toInt()
+      textSize = 124f
+      typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+      textAlign = Paint.Align.CENTER
+      letterSpacing = 0.08f
+      setShadowLayer(18f, 0f, 0f, 0xFFFF4DA6.toInt())
+    }
+    canvas.drawText("GHOSTCITY", w * 0.5f, 142f, titlePaint)
+
+    // Subtitle: A CIDADE DO AMOR - REDRP
+    val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = 0xFFFFD6EC.toInt()
+      textSize = 36f
+      typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+      textAlign = Paint.Align.CENTER
+      letterSpacing = 0.16f
+    }
+    canvas.drawText("A CIDADE DO AMOR - REDRP", w * 0.5f, 206f, subPaint)
+
+    val texIds = IntArray(1)
+    GLES32.glGenTextures(1, texIds, 0)
+    GLES32.glBindTexture(GLES32.GL_TEXTURE_2D, texIds[0])
+    GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_MIN_FILTER, GLES32.GL_LINEAR)
+    GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_MAG_FILTER, GLES32.GL_LINEAR)
+    GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_WRAP_S, GLES32.GL_CLAMP_TO_EDGE)
+    GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_WRAP_T, GLES32.GL_CLAMP_TO_EDGE)
+    GLUtils.texImage2D(GLES32.GL_TEXTURE_2D, 0, bitmap, 0)
+    GLES32.glBindTexture(GLES32.GL_TEXTURE_2D, 0)
+    bitmap.recycle()
+    return texIds[0]
+  }
+
+  private fun drawPart(
+    mesh: GpuMesh,
+    tx: Float, ty: Float, tz: Float,
+    rx: Float, ry: Float, rz: Float,
+    sx: Float, sy: Float, sz: Float,
+    r: Float, g: Float, b: Float,
+    mat: MaterialKind,
+    emissive: Float,
+  ) {
+    Mat4.trs(tx, ty, tz, rx, ry, rz, sx, sy, sz, modelMatrix)
+    GLES32.glUniformMatrix4fv(activeUModel, 1, false, modelMatrix, 0)
+    GLES32.glUniform3f(activeUBaseColor, r, g, b)
+    GLES32.glUniform1f(activeUMatKind, mat.shaderId.toFloat())
+    GLES32.glUniform1f(activeUEmissive, emissive)
+    mesh.draw()
+  }
+
+  private fun renderVehicle(v: VehicleState, fastMode: Boolean) {
+    if (customCarGlb != null) {
+      val glb = customCarGlb!!
+      drawPart(glb.mesh, v.position.x, v.position.y, v.position.z, v.pitchDeg, v.yawDeg, v.rollDeg, 1f, 1f, 1f, v.colorRgb[0], v.colorRgb[1], v.colorRgb[2], MaterialKind.CAR_METALLIC, 0f)
+      return
+    }
+
+    val rad = v.yawDeg * (PI.toFloat() / 180f)
+    val sinY = sin(rad)
+    val cosY = cos(rad)
+    val px = v.position.x
+    val py = v.position.y
+    val pz = v.position.z
+
+    drawPart(cubeMesh, px, py + 0.56f, pz, v.pitchDeg, v.yawDeg, v.rollDeg, 1.92f, 0.58f, 4.15f, v.colorRgb[0], v.colorRgb[1], v.colorRgb[2], MaterialKind.CAR_METALLIC, 0f)
+    drawPart(cubeMesh, px - 0.15f * sinY, py + 1.06f, pz - 0.15f * cosY, v.pitchDeg, v.yawDeg, v.rollDeg, 1.68f, 0.52f, 2.10f, 0.16f, 0.22f, 0.28f, MaterialKind.GLASS_STOREFRONT, 0f)
+    drawPart(cubeMesh, px - 0.15f * sinY, py + 1.34f, pz - 0.15f * cosY, v.pitchDeg, v.yawDeg, v.rollDeg, 1.62f, 0.08f, 1.90f, v.colorRgb[0], v.colorRgb[1], v.colorRgb[2], MaterialKind.CAR_METALLIC, 0f)
+
+    if (!fastMode) {
+      val hOffZ = 2.08f
+      drawPart(cubeMesh, px - 0.62f * cosY + hOffZ * sinY, py + 0.58f, pz + 0.62f * sinY + hOffZ * cosY, 0f, v.yawDeg, 0f, 0.36f, 0.18f, 0.08f, 1.0f, 0.96f, 0.78f, MaterialKind.EMISSIVE_NEON, 0.85f)
+      drawPart(cubeMesh, px + 0.62f * cosY + hOffZ * sinY, py + 0.58f, pz - 0.62f * sinY + hOffZ * cosY, 0f, v.yawDeg, 0f, 0.36f, 0.18f, 0.08f, 1.0f, 0.96f, 0.78f, MaterialKind.EMISSIVE_NEON, 0.85f)
+      drawPart(cubeMesh, px - 0.62f * cosY - hOffZ * sinY, py + 0.60f, pz + 0.62f * sinY - hOffZ * cosY, 0f, v.yawDeg, 0f, 0.36f, 0.16f, 0.08f, 1.0f, 0.18f, 0.18f, MaterialKind.EMISSIVE_NEON, 0.75f)
+      drawPart(cubeMesh, px + 0.62f * cosY - hOffZ * sinY, py + 0.60f, pz - 0.62f * sinY - hOffZ * cosY, 0f, v.yawDeg, 0f, 0.36f, 0.16f, 0.08f, 1.0f, 0.18f, 0.18f, MaterialKind.EMISSIVE_NEON, 0.75f)
+    }
+
+    for (idx in 0 until 4) {
+      val lx = if (idx % 2 == 0) -0.92f else 0.92f
+      val lz = if (idx < 2) 1.32f else -1.32f
+      val wx = px + lx * cosY + lz * sinY
+      val wz = pz - lx * sinY + lz * cosY
+      val steer = if (idx < 2) v.steerAngleDeg else 0f
+      drawPart(cylinderMesh, wx, py + 0.34f, wz, v.wheelSpinDeg, v.yawDeg + steer, 90f, 0.64f, 0.26f, 0.64f, 0.12f, 0.13f, 0.15f, MaterialKind.MATTE_PLASTER, 0f)
+      if (!fastMode) {
+        drawPart(cylinderMesh, wx, py + 0.34f, wz, v.wheelSpinDeg, v.yawDeg + steer, 90f, 0.36f, 0.28f, 0.36f, 0.78f, 0.80f, 0.84f, MaterialKind.CAR_METALLIC, 0f)
+      }
+    }
+  }
+
+  private fun renderProtagonist(p: PlayerState) {
+    if (customPlayerGlb != null) {
+      val glb = customPlayerGlb!!
+      drawPart(glb.mesh, p.position.x, p.position.y, p.position.z, 0f, p.yawDeg, 0f, 1f, 1f, 1f, glb.baseColor[0], glb.baseColor[1], glb.baseColor[2], MaterialKind.MATTE_PLASTER, 0f)
+      return
+    }
+
+    val speedFactor = when (p.posture) {
+      PlayerPosture.RUN -> 11f
+      PlayerPosture.WALK -> 6.5f
+      PlayerPosture.CROUCH -> 4.5f
+      else -> 0f
+    }
+    val swingAmp = when (p.posture) {
+      PlayerPosture.RUN -> 38f
+      PlayerPosture.WALK -> 24f
+      PlayerPosture.CROUCH -> 16f
+      else -> 0f
+    }
+    val legSwing = if (speedFactor > 0f) sin(p.animTime * speedFactor) * swingAmp else 0f
+    val isSitting = p.posture == PlayerPosture.SITTING
+    val armSwing = when {
+      p.posture == PlayerPosture.EATING -> -55f + sin(p.animTime * 9f) * 18f
+      isSitting && p.eatingTimer > 0f -> -40f + sin(p.animTime * 9f) * 16f
+      p.posture == PlayerPosture.JUMP -> -35f
+      else -> -legSwing * 0.85f
+    }
+    val heightScale = when (p.posture) {
+      PlayerPosture.CROUCH -> 0.72f
+      PlayerPosture.PRONE -> 0.30f
+      else -> 1.0f
+    }
+    val bodyPitch = when (p.posture) {
+      PlayerPosture.PRONE -> 86f
+      PlayerPosture.CROUCH -> 16f
+      PlayerPosture.RUN -> 10f
+      else -> 0f
+    }
+    val rootY = if (p.posture == PlayerPosture.PRONE) p.position.y + 0.24f else p.position.y
+
+    renderArticulatedHumanoid(
+      px = p.position.x,
+      py = rootY,
+      pz = p.position.z,
+      yawDeg = p.yawDeg,
+      bodyPitchDeg = bodyPitch,
+      bodyRollDeg = 0f,
+      heightScale = heightScale,
+      legSwingDeg = legSwing,
+      armSwingDeg = armSwing,
+      idleBob = if (p.posture == PlayerPosture.IDLE || isSitting) sin(p.animTime * 2.2f) * 0.02f else 0f,
+      skinR = 0.89f, skinG = 0.71f, skinB = 0.58f,
+      hairR = 0.20f, hairG = 0.13f, hairB = 0.08f,
+      shirtR = 0.14f, shirtG = 0.22f, shirtB = 0.42f,
+      pantsR = 0.12f, pantsG = 0.16f, pantsB = 0.26f,
+      shoesR = 0.92f, shoesG = 0.92f, shoesB = 0.94f,
+      isHandsomeProtagonist = true,
+      simplifiedLod = false,
+      isSitting = isSitting,
+    )
+  }
+
+  private fun renderNpc(npc: NpcState, simplifiedLod: Boolean) {
+    val speedSq = npc.velocity.x * npc.velocity.x + npc.velocity.z * npc.velocity.z
+    val legSwing = when {
+      npc.mood == NpcMood.RAGDOLL -> sin(npc.animTime * 14f) * 40f
+      speedSq > 0.04f -> sin(npc.animTime * (if (npc.mood == NpcMood.SCARED) 11f else 6.2f)) * 26f
+      else -> 0f
+    }
+    val armSwing = if (npc.mood == NpcMood.SCARED) -120f + sin(npc.animTime * 12f) * 20f else -legSwing * 0.8f
+    val pitch = if (npc.mood == NpcMood.RAGDOLL) 88f + npc.ragdollSpinX else 0f
+    val roll = if (npc.mood == NpcMood.RAGDOLL) npc.ragdollSpinZ else 0f
+    val rootY = if (npc.mood == NpcMood.RAGDOLL && npc.position.y <= 0.05f) npc.position.y + 0.24f else npc.position.y
+
+    renderArticulatedHumanoid(
+      px = npc.position.x,
+      py = rootY,
+      pz = npc.position.z,
+      yawDeg = npc.yawDeg,
+      bodyPitchDeg = pitch,
+      bodyRollDeg = roll,
+      heightScale = 1.0f,
+      legSwingDeg = legSwing,
+      armSwingDeg = armSwing,
+      idleBob = 0f,
+      skinR = 0.86f, skinG = 0.68f, skinB = 0.56f,
+      hairR = npc.hairColor[0], hairG = npc.hairColor[1], hairB = npc.hairColor[2],
+      shirtR = npc.shirtColor[0], shirtG = npc.shirtColor[1], shirtB = npc.shirtColor[2],
+      pantsR = npc.pantsColor[0], pantsG = npc.pantsColor[1], pantsB = npc.pantsColor[2],
+      shoesR = 0.22f, shoesG = 0.22f, shoesB = 0.25f,
+      isHandsomeProtagonist = false,
+      simplifiedLod = simplifiedLod,
+    )
+  }
+
+  private fun renderRemotePlayer(rp: RemotePlayerState, fastMode: Boolean, simplifiedLod: Boolean) {
+    if (rp.isInVehicle) {
+      val rad = rp.yawDeg * (PI.toFloat() / 180f)
+      val sinY = sin(rad)
+      val cosY = cos(rad)
+      val px = rp.position.x
+      val py = rp.position.y
+      val pz = rp.position.z
+      val c = rp.vehicleColorRgb
+
+      drawPart(cubeMesh, px, py + 0.56f, pz, 0f, rp.yawDeg, 0f, 1.92f, 0.58f, 4.15f, c[0], c[1], c[2], MaterialKind.CAR_METALLIC, 0f)
+      drawPart(cubeMesh, px - 0.15f * sinY, py + 1.06f, pz - 0.15f * cosY, 0f, rp.yawDeg, 0f, 1.68f, 0.52f, 2.10f, 0.16f, 0.22f, 0.28f, MaterialKind.GLASS_STOREFRONT, 0f)
+      drawPart(cubeMesh, px - 0.15f * sinY, py + 1.34f, pz - 0.15f * cosY, 0f, rp.yawDeg, 0f, 1.62f, 0.08f, 1.90f, c[0], c[1], c[2], MaterialKind.CAR_METALLIC, 0f)
+
+      if (!fastMode) {
+        val hOffZ = 2.08f
+        drawPart(cubeMesh, px - 0.62f * cosY + hOffZ * sinY, py + 0.58f, pz + 0.62f * sinY + hOffZ * cosY, 0f, rp.yawDeg, 0f, 0.36f, 0.18f, 0.08f, 1.0f, 0.96f, 0.78f, MaterialKind.EMISSIVE_NEON, 0.85f)
+        drawPart(cubeMesh, px + 0.62f * cosY + hOffZ * sinY, py + 0.58f, pz - 0.62f * sinY + hOffZ * cosY, 0f, rp.yawDeg, 0f, 0.36f, 0.18f, 0.08f, 1.0f, 0.96f, 0.78f, MaterialKind.EMISSIVE_NEON, 0.85f)
+      }
+      for (idx in 0 until 4) {
+        val lx = if (idx % 2 == 0) -0.92f else 0.92f
+        val lz = if (idx < 2) 1.32f else -1.32f
+        val wx = px + lx * cosY + lz * sinY
+        val wz = pz - lx * sinY + lz * cosY
+        drawPart(cylinderMesh, wx, py + 0.34f, wz, 0f, rp.yawDeg, 90f, 0.64f, 0.26f, 0.64f, 0.12f, 0.13f, 0.15f, MaterialKind.MATTE_PLASTER, 0f)
+      }
+      return
+    }
+
+    val speedFactor = when (rp.posture) {
+      PlayerPosture.RUN -> 11f
+      PlayerPosture.WALK -> 6.5f
+      PlayerPosture.CROUCH -> 4.5f
+      else -> 0f
+    }
+    val swingAmp = when (rp.posture) {
+      PlayerPosture.RUN -> 38f
+      PlayerPosture.WALK -> 24f
+      PlayerPosture.CROUCH -> 16f
+      else -> 0f
+    }
+    val legSwing = if (speedFactor > 0f) sin(rp.animTime * speedFactor) * swingAmp else 0f
+    val armSwing = when (rp.posture) {
+      PlayerPosture.EATING -> -55f + sin(rp.animTime * 9f) * 18f
+      PlayerPosture.JUMP -> -35f
+      else -> -legSwing * 0.85f
+    }
+    val heightScale = when (rp.posture) {
+      PlayerPosture.CROUCH -> 0.72f
+      PlayerPosture.PRONE -> 0.30f
+      else -> 1.0f
+    }
+    val bodyPitch = when (rp.posture) {
+      PlayerPosture.PRONE -> 86f
+      PlayerPosture.CROUCH -> 16f
+      PlayerPosture.RUN -> 10f
+      else -> 0f
+    }
+    val rootY = if (rp.posture == PlayerPosture.PRONE) rp.position.y + 0.24f else rp.position.y
+
+    val isSitting = rp.posture == PlayerPosture.SITTING
+    renderArticulatedHumanoid(
+      px = rp.position.x,
+      py = rootY,
+      pz = rp.position.z,
+      yawDeg = rp.yawDeg,
+      bodyPitchDeg = bodyPitch,
+      bodyRollDeg = 0f,
+      heightScale = heightScale,
+      legSwingDeg = legSwing,
+      armSwingDeg = armSwing,
+      idleBob = if (rp.posture == PlayerPosture.IDLE || isSitting) sin(rp.animTime * 2.2f) * 0.02f else 0f,
+      skinR = 0.89f, skinG = 0.71f, skinB = 0.58f,
+      hairR = 0.18f, hairG = 0.14f, hairB = 0.10f,
+      shirtR = rp.shirtColorRgb[0], shirtG = rp.shirtColorRgb[1], shirtB = rp.shirtColorRgb[2],
+      pantsR = 0.14f, pantsG = 0.18f, pantsB = 0.28f,
+      shoesR = 0.92f, shoesG = 0.92f, shoesB = 0.94f,
+      isHandsomeProtagonist = true,
+      simplifiedLod = simplifiedLod,
+      isSitting = isSitting,
+    )
+  }
+
+  private fun updateProjectedNametags(frame: GameSimulation.RenderFrame, viewDist: Float) {
+    if (frame.remotePlayers.isEmpty()) {
+      simulation.updateProjectedNametags(emptyList())
+      return
+    }
+    val maxDistSq = viewDist * viewDist
+    val out = ArrayList<ProjectedNametag>(frame.remotePlayers.size)
+    for (rp in frame.remotePlayers) {
+      val dx = rp.position.x - frame.cameraPos.x
+      val dz = rp.position.z - frame.cameraPos.z
+      if (dx * dx + dz * dz > maxDistSq) continue
+
+      val headY = rp.position.y + when {
+        rp.isInVehicle -> 2.15f
+        rp.posture == PlayerPosture.PRONE -> 1.15f
+        rp.posture == PlayerPosture.CROUCH -> 1.75f
+        rp.posture == PlayerPosture.SITTING -> 1.95f
+        else -> 2.25f
+      }
+      val wx = rp.position.x
+      val wz = rp.position.z
+      val clipX = viewProjMatrix[0] * wx + viewProjMatrix[4] * headY + viewProjMatrix[8] * wz + viewProjMatrix[12]
+      val clipY = viewProjMatrix[1] * wx + viewProjMatrix[5] * headY + viewProjMatrix[9] * wz + viewProjMatrix[13]
+      val clipW = viewProjMatrix[3] * wx + viewProjMatrix[7] * headY + viewProjMatrix[11] * wz + viewProjMatrix[15]
+      if (clipW <= 0.15f) continue
+
+      val ndcX = clipX / clipW
+      val ndcY = clipY / clipW
+      if (ndcX < -1.1f || ndcX > 1.1f || ndcY < -1.1f || ndcY > 1.1f) continue
+
+      out += ProjectedNametag(
+        playerId = rp.id,
+        username = rp.username,
+        chatMessage = rp.lastChatMessage,
+        normX = ndcX * 0.5f + 0.5f,
+        normY = 0.5f - ndcY * 0.5f,
+      )
+    }
+    simulation.updateProjectedNametags(out)
+  }
+
+  private fun renderArticulatedHumanoid(
+    px: Float, py: Float, pz: Float,
+    yawDeg: Float,
+    bodyPitchDeg: Float,
+    bodyRollDeg: Float,
+    heightScale: Float,
+    legSwingDeg: Float,
+    armSwingDeg: Float,
+    idleBob: Float,
+    skinR: Float, skinG: Float, skinB: Float,
+    hairR: Float, hairG: Float, hairB: Float,
+    shirtR: Float, shirtG: Float, shirtB: Float,
+    pantsR: Float, pantsG: Float, pantsB: Float,
+    shoesR: Float, shoesG: Float, shoesB: Float,
+    isHandsomeProtagonist: Boolean,
+    simplifiedLod: Boolean,
+    isSitting: Boolean = false,
+  ) {
+    val rad = yawDeg * (PI.toFloat() / 180f)
+    val sinY = sin(rad)
+    val cosY = cos(rad)
+    val pitchRad = bodyPitchDeg * (PI.toFloat() / 180f)
+    val sinP = sin(pitchRad)
+    val cosP = cos(pitchRad)
+    val pivot = if (bodyPitchDeg > 45f) 0.25f else 0.75f
+
+    fun drawPartLocal(
+      mesh: GpuMesh,
+      lx: Float, ly: Float, lz: Float,
+      rx: Float, rz: Float,
+      sx: Float, sy: Float, sz: Float,
+      r: Float, g: Float, b: Float,
+    ) {
+      val syVal = ly * heightScale + idleBob
+      val dy = syVal - pivot
+      val pzLocal = lz * cosP + dy * sinP
+      val pyLocal = pivot + dy * cosP - lz * sinP
+      val wx = px + lx * cosY + pzLocal * sinY
+      val wy = py + max(0.05f, pyLocal)
+      val wz = pz - lx * sinY + pzLocal * cosY
+      drawPart(mesh, wx, wy, wz, rx, yawDeg, rz, sx, sy, sz, r, g, b, MaterialKind.MATTE_PLASTER, 0f)
+    }
+
+    if (isSitting) {
+      // Bent thighs resting comfortably on the wooden bench seat (seat top = 0.52m, py = 0.14m)
+      drawPartLocal(cubeMesh, -0.12f, 0.44f, 0.18f, 0f, 0f, 0.18f, 0.17f, 0.44f, pantsR, pantsG, pantsB)
+      drawPartLocal(cubeMesh,  0.12f, 0.44f, 0.18f, 0f, 0f, 0.18f, 0.17f, 0.44f, pantsR, pantsG, pantsB)
+      // Lower legs dropping vertically in front of the bench
+      drawPartLocal(cubeMesh, -0.12f, 0.24f, 0.38f, 0f, 0f, 0.16f, 0.36f, 0.16f, pantsR, pantsG, pantsB)
+      drawPartLocal(cubeMesh,  0.12f, 0.24f, 0.38f, 0f, 0f, 0.16f, 0.36f, 0.16f, pantsR, pantsG, pantsB)
+      // Upright torso & head resting against backrest
+      drawPartLocal(cubeMesh, 0f, 0.78f, -0.04f, -4f, 0f, 0.44f, 0.60f, 0.24f, shirtR, shirtG, shirtB)
+      drawPartLocal(sphereMesh, 0f, 1.26f, -0.02f, 0f, 0f, 0.28f, 0.31f, 0.28f, skinR, skinG, skinB)
+
+      if (simplifiedLod) return
+
+      drawPartLocal(sphereMesh, 0f, 1.36f, -0.04f, 0f, 0f, 0.30f, 0.19f, 0.30f, hairR, hairG, hairB)
+      // Relaxed arms resting forward near lap (or animated when eating/drinking)
+      drawPartLocal(cubeMesh, -0.30f, 0.78f, 0.10f, -46f, 0f, 0.14f, 0.52f, 0.14f, skinR, skinG, skinB)
+      drawPartLocal(cubeMesh,  0.30f, 0.78f, 0.10f, -46f + armSwingDeg, 0f, 0.14f, 0.52f, 0.14f, skinR, skinG, skinB)
+
+      if (isHandsomeProtagonist) {
+        drawPartLocal(cubeMesh, -0.12f, 0.07f, 0.42f, 0f, 0f, 0.18f, 0.13f, 0.26f, shoesR, shoesG, shoesB)
+        drawPartLocal(cubeMesh,  0.12f, 0.07f, 0.42f, 0f, 0f, 0.18f, 0.13f, 0.26f, shoesR, shoesG, shoesB)
+        drawPartLocal(cubeMesh, 0f, 1.07f, -0.02f, 0f, 0f, 0.24f, 0.08f, 0.22f, 0.93f, 0.94f, 0.96f)
+        drawPartLocal(cubeMesh, -0.30f, 0.93f, 0.01f, -28f, 0f, 0.17f, 0.20f, 0.17f, shirtR, shirtG, shirtB)
+        drawPartLocal(cubeMesh,  0.30f, 0.93f, 0.01f, -28f + armSwingDeg * 0.4f, 0f, 0.17f, 0.20f, 0.17f, shirtR, shirtG, shirtB)
+        drawPartLocal(sphereMesh, 0.02f, 1.40f, 0.06f, 0f, 0f, 0.23f, 0.12f, 0.18f, hairR, hairG, hairB)
+      }
+      return
+    }
+
+    val legOffsetZ = sin(legSwingDeg * (PI.toFloat() / 180f)) * 0.14f
+    drawPartLocal(cubeMesh, -0.12f, 0.42f, legOffsetZ, bodyPitchDeg + legSwingDeg, bodyRollDeg, 0.18f, 0.72f * heightScale, 0.18f, pantsR, pantsG, pantsB)
+    drawPartLocal(cubeMesh, 0.12f, 0.42f, -legOffsetZ, bodyPitchDeg - legSwingDeg, bodyRollDeg, 0.18f, 0.72f * heightScale, 0.18f, pantsR, pantsG, pantsB)
+    drawPartLocal(cubeMesh, 0f, 1.08f, 0f, bodyPitchDeg, bodyRollDeg, 0.44f, 0.60f * heightScale, 0.24f, shirtR, shirtG, shirtB)
+    drawPartLocal(sphereMesh, 0f, 1.56f, 0f, bodyPitchDeg, bodyRollDeg, 0.28f, 0.31f, 0.28f, skinR, skinG, skinB)
+
+    if (simplifiedLod) return
+
+    drawPartLocal(sphereMesh, 0f, 1.66f, -0.02f, bodyPitchDeg, bodyRollDeg, 0.30f, 0.19f, 0.30f, hairR, hairG, hairB)
+    val armOffsetZ = sin(armSwingDeg * (PI.toFloat() / 180f)) * 0.14f
+    drawPartLocal(cubeMesh, -0.30f, 1.06f, armOffsetZ, bodyPitchDeg + armSwingDeg, bodyRollDeg, 0.14f, 0.56f * heightScale, 0.14f, skinR, skinG, skinB)
+    drawPartLocal(cubeMesh, 0.30f, 1.06f, -armOffsetZ, bodyPitchDeg - armSwingDeg, bodyRollDeg, 0.14f, 0.56f * heightScale, 0.14f, skinR, skinG, skinB)
+
+    if (isHandsomeProtagonist) {
+      val shoeOff = sin(legSwingDeg * (PI.toFloat() / 180f)) * 0.20f + 0.03f
+      drawPartLocal(cubeMesh, -0.12f, 0.08f, shoeOff, bodyPitchDeg, bodyRollDeg, 0.19f, 0.13f, 0.27f, shoesR, shoesG, shoesB)
+      drawPartLocal(cubeMesh, 0.12f, 0.08f, -shoeOff + 0.06f, bodyPitchDeg, bodyRollDeg, 0.19f, 0.13f, 0.27f, shoesR, shoesG, shoesB)
+      drawPartLocal(cubeMesh, 0f, 1.37f, 0.02f, bodyPitchDeg, bodyRollDeg, 0.24f, 0.08f, 0.22f, 0.93f, 0.94f, 0.96f)
+      drawPartLocal(cubeMesh, -0.30f, 1.24f, 0f, bodyPitchDeg + armSwingDeg * 0.5f, bodyRollDeg, 0.17f, 0.20f, 0.17f, shirtR, shirtG, shirtB)
+      drawPartLocal(cubeMesh, 0.30f, 1.24f, 0f, bodyPitchDeg - armSwingDeg * 0.5f, bodyRollDeg, 0.17f, 0.20f, 0.17f, shirtR, shirtG, shirtB)
+      drawPartLocal(sphereMesh, 0.02f, 1.70f, 0.08f, bodyPitchDeg, bodyRollDeg, 0.23f, 0.12f, 0.18f, hairR, hairG, hairB)
+    }
+  }
+
+  private fun renderBlobShadows(frame: GameSimulation.RenderFrame) {
+    if (blobProgram == 0) return
+    GLES32.glEnable(GLES32.GL_BLEND)
+    GLES32.glBlendFunc(GLES32.GL_SRC_ALPHA, GLES32.GL_ONE_MINUS_SRC_ALPHA)
+    GLES32.glDepthMask(false)
+
+    GLES32.glUseProgram(blobProgram)
+    GLES32.glUniformMatrix4fv(uBlobVp, 1, false, viewProjMatrix, 0)
+
+    if (frame.player.vehicleId == null) {
+      val shadowScale = (1.1f - frame.player.position.y * 0.15f).coerceIn(0.45f, 1.25f)
+      Mat4.trs(frame.player.position.x, 0.17f, frame.player.position.z, 0f, 0f, 0f, shadowScale, 1f, shadowScale, modelMatrix)
+      GLES32.glUniformMatrix4fv(uBlobModel, 1, false, modelMatrix, 0)
+      GLES32.glUniform1f(uBlobAlpha, 0.38f)
+      quadXzMesh.draw()
+    }
+
+    for (npc in frame.npcs) {
+      Mat4.trs(npc.position.x, 0.17f, npc.position.z, 0f, 0f, 0f, 0.95f, 1f, 0.95f, modelMatrix)
+      GLES32.glUniformMatrix4fv(uBlobModel, 1, false, modelMatrix, 0)
+      GLES32.glUniform1f(uBlobAlpha, 0.30f)
+      quadXzMesh.draw()
+    }
+
+    for (v in frame.vehicles) {
+      Mat4.trs(v.position.x, 0.05f, v.position.z, 0f, v.yawDeg, 0f, 2.5f, 1f, 4.7f, modelMatrix)
+      GLES32.glUniformMatrix4fv(uBlobModel, 1, false, modelMatrix, 0)
+      GLES32.glUniform1f(uBlobAlpha, 0.42f)
+      quadXzMesh.draw()
+    }
+
+    for (rp in frame.remotePlayers) {
+      if (rp.isInVehicle) {
+        Mat4.trs(rp.position.x, 0.05f, rp.position.z, 0f, rp.yawDeg, 0f, 2.5f, 1f, 4.7f, modelMatrix)
+        GLES32.glUniformMatrix4fv(uBlobModel, 1, false, modelMatrix, 0)
+        GLES32.glUniform1f(uBlobAlpha, 0.40f)
+      } else {
+        Mat4.trs(rp.position.x, 0.17f, rp.position.z, 0f, 0f, 0f, 1.0f, 1f, 1.0f, modelMatrix)
+        GLES32.glUniformMatrix4fv(uBlobModel, 1, false, modelMatrix, 0)
+        GLES32.glUniform1f(uBlobAlpha, 0.34f)
+      }
+      quadXzMesh.draw()
+    }
+
+    GLES32.glDepthMask(true)
+    GLES32.glDisable(GLES32.GL_BLEND)
+  }
+
+  private fun renderPostProcessPass(preset: GraphicsPreset, cameraPos: Vec3) {
+    GLES32.glBindFramebuffer(GLES32.GL_FRAMEBUFFER, 0)
+    GLES32.glViewport(0, 0, surfaceWidth, surfaceHeight)
+    GLES32.glDisable(GLES32.GL_DEPTH_TEST)
+    GLES32.glDisable(GLES32.GL_CULL_FACE)
+
+    GLES32.glUseProgram(postProgram)
+
+    GLES32.glActiveTexture(GLES32.GL_TEXTURE0)
+    GLES32.glBindTexture(GLES32.GL_TEXTURE_2D, sceneColorTex)
+    GLES32.glUniform1i(uPostScene, 0)
+
+    GLES32.glActiveTexture(GLES32.GL_TEXTURE1)
+    GLES32.glBindTexture(GLES32.GL_TEXTURE_2D, sceneDepthTex)
+    GLES32.glUniform1i(uPostDepth, 1)
+
+    GLES32.glUniform2f(uPostTexel, 1f / sceneWidth, 1f / sceneHeight)
+    GLES32.glUniform1i(uPostFxaa, if (preset.useFxaa) 1 else 0)
+    GLES32.glUniform1i(uPostSsao, if (preset.useSsao) 1 else 0)
+    GLES32.glUniform1i(uPostBloom, if (preset.useBloom) 1 else 0)
+    GLES32.glUniform1i(uPostVol, if (preset.useVolumetricLight) 1 else 0)
+
+    val swx = cameraPos.x + sunDir.x * 120f
+    val swy = cameraPos.y + sunDir.y * 120f
+    val swz = cameraPos.z + sunDir.z * 120f
+    val clipX = viewProjMatrix[0] * swx + viewProjMatrix[4] * swy + viewProjMatrix[8] * swz + viewProjMatrix[12]
+    val clipY = viewProjMatrix[1] * swx + viewProjMatrix[5] * swy + viewProjMatrix[9] * swz + viewProjMatrix[13]
+    val clipW = viewProjMatrix[3] * swx + viewProjMatrix[7] * swy + viewProjMatrix[11] * swz + viewProjMatrix[15]
+    val sunVisible = if (clipW > 0.1f && abs(clipX / clipW) < 1.4f && abs(clipY / clipW) < 1.4f) 1f else 0f
+    val sunU = if (clipW > 0.1f) (clipX / clipW) * 0.5f + 0.5f else 0.5f
+    val sunV = if (clipW > 0.1f) (clipY / clipW) * 0.5f + 0.5f else 0.8f
+
+    GLES32.glUniform2f(uPostSunPos, sunU, sunV)
+    GLES32.glUniform1f(uPostSunVis, sunVisible)
+
+    GLES32.glBindVertexArray(screenQuadVao)
+    GLES32.glDrawArrays(GLES32.GL_TRIANGLES, 0, 6)
+    GLES32.glBindVertexArray(0)
+
+    GLES32.glEnable(GLES32.GL_DEPTH_TEST)
+    GLES32.glEnable(GLES32.GL_CULL_FACE)
+  }
+
+  private fun rebuildShadowFbo(size: Int) {
+    if (shadowFbo != 0) {
+      GLES32.glDeleteFramebuffers(1, intArrayOf(shadowFbo), 0)
+      GLES32.glDeleteTextures(1, intArrayOf(shadowDepthTex), 0)
+    }
+    val fbos = IntArray(1)
+    val texs = IntArray(1)
+    GLES32.glGenFramebuffers(1, fbos, 0)
+    GLES32.glGenTextures(1, texs, 0)
+
+    GLES32.glBindTexture(GLES32.GL_TEXTURE_2D, texs[0])
+    GLES32.glTexImage2D(GLES32.GL_TEXTURE_2D, 0, GLES32.GL_DEPTH_COMPONENT16, size, size, 0, GLES32.GL_DEPTH_COMPONENT, GLES32.GL_UNSIGNED_SHORT, null)
+    GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_MIN_FILTER, GLES32.GL_NEAREST)
+    GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_MAG_FILTER, GLES32.GL_NEAREST)
+    GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_WRAP_S, GLES32.GL_CLAMP_TO_EDGE)
+    GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_WRAP_T, GLES32.GL_CLAMP_TO_EDGE)
+
+    GLES32.glBindFramebuffer(GLES32.GL_FRAMEBUFFER, fbos[0])
+    GLES32.glFramebufferTexture2D(GLES32.GL_FRAMEBUFFER, GLES32.GL_DEPTH_ATTACHMENT, GLES32.GL_TEXTURE_2D, texs[0], 0)
+    GLES32.glDrawBuffers(1, intArrayOf(GLES32.GL_NONE), 0)
+    GLES32.glReadBuffer(GLES32.GL_NONE)
+    val status = GLES32.glCheckFramebufferStatus(GLES32.GL_FRAMEBUFFER)
+    GLES32.glBindFramebuffer(GLES32.GL_FRAMEBUFFER, 0)
+
+    if (status != GLES32.GL_FRAMEBUFFER_COMPLETE) {
+      GLES32.glDeleteFramebuffers(1, fbos, 0)
+      GLES32.glDeleteTextures(1, texs, 0)
+      shadowFbo = 0
+      shadowDepthTex = 0
+      currentShadowSize = size
+      return
+    }
+
+    shadowFbo = fbos[0]
+    shadowDepthTex = texs[0]
+    currentShadowSize = size
+  }
+
+  private fun rebuildSceneFbo(width: Int, height: Int) {
+    if (sceneFbo != 0) {
+      GLES32.glDeleteFramebuffers(1, intArrayOf(sceneFbo), 0)
+      GLES32.glDeleteTextures(2, intArrayOf(sceneColorTex, sceneDepthTex), 0)
+    }
+    val fbos = IntArray(1)
+    val texs = IntArray(2)
+    GLES32.glGenFramebuffers(1, fbos, 0)
+    GLES32.glGenTextures(2, texs, 0)
+
+    GLES32.glBindTexture(GLES32.GL_TEXTURE_2D, texs[0])
+    GLES32.glTexImage2D(GLES32.GL_TEXTURE_2D, 0, GLES32.GL_RGBA8, width, height, 0, GLES32.GL_RGBA, GLES32.GL_UNSIGNED_BYTE, null)
+    GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_MIN_FILTER, GLES32.GL_LINEAR)
+    GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_MAG_FILTER, GLES32.GL_LINEAR)
+    GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_WRAP_S, GLES32.GL_CLAMP_TO_EDGE)
+    GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_WRAP_T, GLES32.GL_CLAMP_TO_EDGE)
+
+    GLES32.glBindTexture(GLES32.GL_TEXTURE_2D, texs[1])
+    GLES32.glTexImage2D(GLES32.GL_TEXTURE_2D, 0, GLES32.GL_DEPTH_COMPONENT24, width, height, 0, GLES32.GL_DEPTH_COMPONENT, GLES32.GL_UNSIGNED_INT, null)
+    GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_MIN_FILTER, GLES32.GL_NEAREST)
+    GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_MAG_FILTER, GLES32.GL_NEAREST)
+    GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_WRAP_S, GLES32.GL_CLAMP_TO_EDGE)
+    GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_WRAP_T, GLES32.GL_CLAMP_TO_EDGE)
+
+    GLES32.glBindFramebuffer(GLES32.GL_FRAMEBUFFER, fbos[0])
+    GLES32.glFramebufferTexture2D(GLES32.GL_FRAMEBUFFER, GLES32.GL_COLOR_ATTACHMENT0, GLES32.GL_TEXTURE_2D, texs[0], 0)
+    GLES32.glFramebufferTexture2D(GLES32.GL_FRAMEBUFFER, GLES32.GL_DEPTH_ATTACHMENT, GLES32.GL_TEXTURE_2D, texs[1], 0)
+    val status = GLES32.glCheckFramebufferStatus(GLES32.GL_FRAMEBUFFER)
+    GLES32.glBindFramebuffer(GLES32.GL_FRAMEBUFFER, 0)
+
+    if (status != GLES32.GL_FRAMEBUFFER_COMPLETE) {
+      GLES32.glDeleteFramebuffers(1, fbos, 0)
+      GLES32.glDeleteTextures(2, texs, 0)
+      sceneFbo = 0
+      sceneColorTex = 0
+      sceneDepthTex = 0
+      sceneWidth = width
+      sceneHeight = height
+      return
+    }
+
+    sceneFbo = fbos[0]
+    sceneColorTex = texs[0]
+    sceneDepthTex = texs[1]
+    sceneWidth = width
+    sceneHeight = height
+  }
+
+  private fun createFullscreenQuadVao(): Int {
+    val verts = floatArrayOf(
+      -1f, -1f, 0f, 0f,
+       1f, -1f, 1f, 0f,
+       1f,  1f, 1f, 1f,
+      -1f, -1f, 0f, 0f,
+       1f,  1f, 1f, 1f,
+      -1f,  1f, 0f, 1f,
+    )
+    val vaos = IntArray(1)
+    val vbos = IntArray(1)
+    GLES32.glGenVertexArrays(1, vaos, 0)
+    GLES32.glGenBuffers(1, vbos, 0)
+
+    val buf = ByteBuffer.allocateDirect(verts.size * 4)
+      .order(ByteOrder.nativeOrder())
+      .asFloatBuffer()
+      .apply { put(verts); position(0) }
+
+    GLES32.glBindVertexArray(vaos[0])
+    GLES32.glBindBuffer(GLES32.GL_ARRAY_BUFFER, vbos[0])
+    GLES32.glBufferData(GLES32.GL_ARRAY_BUFFER, verts.size * 4, buf, GLES32.GL_STATIC_DRAW)
+
+    GLES32.glEnableVertexAttribArray(0)
+    GLES32.glVertexAttribPointer(0, 2, GLES32.GL_FLOAT, false, 4 * 4, 0)
+    GLES32.glEnableVertexAttribArray(1)
+    GLES32.glVertexAttribPointer(1, 2, GLES32.GL_FLOAT, false, 4 * 4, 2 * 4)
+
+    GLES32.glBindVertexArray(0)
+    return vaos[0]
+  }
+}

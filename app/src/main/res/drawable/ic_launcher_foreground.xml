@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Stylized GhostCity skyline silhouette -->
+    <path
+        android:fillColor="#2D2240"
+        android:pathData="M24,78 L24,42 L34,42 L34,78 Z" />
+    <path
+        android:fillColor="#3A2C52"
+        android:pathData="M36,78 L36,30 L48,30 L48,78 Z" />
+    <path
+        android:fillColor="#2D2240"
+        android:pathData="M60,78 L60,34 L72,34 L72,78 Z" />
+    <path
+        android:fillColor="#3A2C52"
+        android:pathData="M74,78 L74,46 L84,46 L84,78 Z" />
+    <!-- Glowing Pink GhostCity Heart Emblem -->
+    <path
+        android:fillColor="#FF5CA8"
+        android:pathData="M54,74 C54,74 31,59 31,44 C31,36 37,30 44,30 C49,30 52.5,33 54,36.5 C55.5,33 59,30 64,30 C71,30 77,36 77,44 C77,59 54,74 54,74 Z" />
+    <!-- Highlight sheen on heart -->
+    <path
+        android:fillColor="#FFB3D6"
+        android:pathData="M43,35 C39,35 36,38 36,42 C36,44 37.5,45.5 39,44 C40.5,42.5 41.5,39 44,38.5 C46,38 45.5,35 43,35 Z" />
+</vector>

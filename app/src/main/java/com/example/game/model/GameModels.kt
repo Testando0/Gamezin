@@ -1,0 +1,276 @@
+package com.example.game.model
+
+import com.example.engine.graphics.GraphicsPreset
+import com.example.engine.math.AABB
+import com.example.engine.math.Vec3
+import com.example.game.multiplayer.ChatMessage
+import com.example.game.multiplayer.MultiplayerStatus
+
+enum class PlayerPosture(val label: String) {
+  IDLE("Parado"),
+  WALK("Andando"),
+  RUN("Correndo"),
+  JUMP("Pulando"),
+  CROUCH("Agachado"),
+  PRONE("Deitado"),
+  EATING("Comendo"),
+  SITTING("Sentado"),
+  DRIVING("Dirigindo"),
+}
+
+data class PlazaBench(
+  val id: String,
+  val center: Vec3,
+  val yawDeg: Float,
+)
+
+data class PlayerState(
+  val position: Vec3 = Vec3(0f, 0f, 15.5f),
+  val velocity: Vec3 = Vec3.ZERO,
+  val yawDeg: Float = 180f, // Facing North (-Z) toward the GhostCity Heart Monument
+  val posture: PlayerPosture = PlayerPosture.IDLE,
+  val isGrounded: Boolean = true,
+  val isSprinting: Boolean = false,
+  val isCrouching: Boolean = false,
+  val isProne: Boolean = false,
+  val animTime: Float = 0f,
+  val eatingTimer: Float = 0f,
+  val health: Float = 100f,
+  val hunger: Float = 86f,
+  val cash: Int = 500,
+  val vehicleId: String? = null,
+  val benchId: String? = null,
+)
+
+enum class VehicleKind {
+  TAXI_SEDAN,
+  CITY_SEDAN,
+  SPORT_COUPE,
+}
+
+data class VehicleState(
+  val id: String,
+  val displayName: String,
+  val kind: VehicleKind,
+  val colorRgb: FloatArray,
+  val position: Vec3,
+  val yawDeg: Float,
+  val speed: Float = 0f,
+  val steerAngleDeg: Float = 0f,
+  val wheelSpinDeg: Float = 0f,
+  val pitchDeg: Float = 0f,
+  val rollDeg: Float = 0f,
+  val isTraffic: Boolean = false,
+  val isOccupiedByPlayer: Boolean = false,
+  val hornTimer: Float = 0f,
+  val routeWaypoints: List<Vec3> = emptyList(),
+  val currentWaypointIdx: Int = 0,
+) {
+  override fun equals(other: Any?): Boolean {
+    if (this === other) return true
+    if (other !is VehicleState) return false
+    return id == other.id
+  }
+
+  override fun hashCode(): Int = id.hashCode()
+}
+
+enum class NpcRole {
+  PEDESTRIAN,
+  CLERK,
+}
+
+enum class NpcMood {
+  CALM,
+  SCARED,
+  RAGDOLL,
+}
+
+data class NpcState(
+  val id: String,
+  val name: String,
+  val role: NpcRole,
+  val shopId: String? = null,
+  val position: Vec3,
+  val homePosition: Vec3 = position,
+  val velocity: Vec3 = Vec3.ZERO,
+  val yawDeg: Float = 0f,
+  val shirtColor: FloatArray,
+  val pantsColor: FloatArray,
+  val hairColor: FloatArray,
+  val mood: NpcMood = NpcMood.CALM,
+  val health: Float = 100f,
+  val animTime: Float = 0f,
+  val scareTimer: Float = 0f,
+  val ragdollTimer: Float = 0f,
+  val ragdollSpinX: Float = 0f,
+  val ragdollSpinZ: Float = 0f,
+  val patrolWaypoints: List<Vec3> = emptyList(),
+  val waypointIdx: Int = 0,
+) {
+  override fun equals(other: Any?): Boolean {
+    if (this === other) return true
+    if (other !is NpcState) return false
+    return id == other.id
+  }
+
+  override fun hashCode(): Int = id.hashCode()
+}
+
+enum class ShopCategory {
+  RESTAURANT,
+  MARKET,
+  DRINKS,
+}
+
+data class ShopItem(
+  val id: String,
+  val name: String,
+  val description: String,
+  val price: Int,
+  val hungerRestore: Float,
+  val healthRestore: Float = 0f,
+  val isDrink: Boolean = false,
+)
+
+data class ShopDefinition(
+  val id: String,
+  val name: String,
+  val subtitle: String,
+  val category: ShopCategory,
+  val clerkName: String,
+  val clerkGreeting: String,
+  val doorPosition: Vec3,
+  val clerkPosition: Vec3,
+  val interiorBounds: AABB,
+  val items: List<ShopItem>,
+)
+
+data class InventoryItem(
+  val item: ShopItem,
+  val quantity: Int,
+)
+
+sealed class ContextualAction {
+  data object None : ContextualAction()
+  data class EnterVehicle(val vehicleId: String, val vehicleName: String) : ContextualAction()
+  data class ExitVehicle(val vehicleId: String) : ContextualAction()
+  data class TalkShopClerk(val shopId: String, val shopName: String, val clerkName: String) : ContextualAction()
+  data class SitOnBench(val benchId: String) : ContextualAction()
+  data class StandUpFromBench(val benchId: String) : ContextualAction()
+}
+
+enum class MaterialKind(val shaderId: Int) {
+  MATTE_PLASTER(0),
+  ASPHALT_ROAD(1),
+  BUILDING_WINDOWS(2),
+  CAR_METALLIC(3),
+  GLASS_STOREFRONT(4),
+  EMISSIVE_NEON(5),
+  GRASS_FOLIAGE(6),
+  PLAZA_TILE(7),
+  WOOD_BARK(8),
+}
+
+data class WorldBoxPrimitive(
+  val x: Float,
+  val y: Float,
+  val z: Float,
+  val sx: Float,
+  val sy: Float,
+  val sz: Float,
+  val color: FloatArray,
+  val material: MaterialKind,
+  val yawDeg: Float = 0f,
+  val emissiveStrength: Float = 0f,
+  val hasCollider: Boolean = true,
+  val blocksCamera: Boolean = true,
+)
+
+data class RemotePlayerState(
+  val id: String,
+  val username: String,
+  val position: Vec3,
+  val targetPosition: Vec3 = position,
+  val yawDeg: Float = 0f,
+  val targetYawDeg: Float = yawDeg,
+  val posture: PlayerPosture = PlayerPosture.IDLE,
+  val animTime: Float = 0f,
+  val isInVehicle: Boolean = false,
+  val vehicleColorRgb: FloatArray = floatArrayOf(0.95f, 0.78f, 0.18f),
+  val shirtColorRgb: FloatArray = floatArrayOf(0.24f, 0.56f, 0.86f),
+  val lastChatMessage: String? = null,
+  val chatTimer: Float = 0f,
+) {
+  override fun equals(other: Any?): Boolean {
+    if (this === other) return true
+    if (other !is RemotePlayerState) return false
+    return id == other.id &&
+      username == other.username &&
+      position == other.position &&
+      yawDeg == other.yawDeg &&
+      posture == other.posture &&
+      isInVehicle == other.isInVehicle &&
+      lastChatMessage == other.lastChatMessage
+  }
+
+  override fun hashCode(): Int = id.hashCode()
+}
+
+data class ProjectedNametag(
+  val playerId: String,
+  val username: String,
+  val chatMessage: String? = null,
+  val normX: Float,
+  val normY: Float,
+)
+
+data class HudSnapshot(
+  val playerName: String = "GhostPlayer",
+  val cash: Int = 500,
+  val health: Float = 100f,
+  val hunger: Float = 86f,
+  val posture: PlayerPosture = PlayerPosture.IDLE,
+  val isSprinting: Boolean = false,
+  val isCrouching: Boolean = false,
+  val isProne: Boolean = false,
+  val isInVehicle: Boolean = false,
+  val vehicleName: String = "",
+  val vehicleSpeedKmh: Int = 0,
+  val contextualAction: ContextualAction = ContextualAction.None,
+  val currentAreaName: String = "Praça Central - GhostCity",
+  val playerX: Float = 0f,
+  val playerZ: Float = 15.5f,
+  val playerYawDeg: Float = 180f,
+  val cameraYawDeg: Float = 0f,
+  val minimapShops: List<MinimapMarker> = emptyList(),
+  val minimapVehicles: List<MinimapMarker> = emptyList(),
+  val minimapNpcs: List<MinimapMarker> = emptyList(),
+  val minimapRemotePlayers: List<MinimapMarker> = emptyList(),
+  val inventory: List<InventoryItem> = emptyList(),
+  val graphicsPreset: GraphicsPreset = GraphicsPreset.MEDIO,
+  val fps: Int = 60,
+  val toastMessage: String? = null,
+  val multiplayerStatus: MultiplayerStatus = MultiplayerStatus.DISCONNECTED,
+  val multiplayerStatusDetail: String? = null,
+  val multiplayerPingMs: Int = 0,
+  val onlineCount: Int = 1,
+  val hostLanUrl: String? = null,
+  val currentRoom: String = "GHOST-1",
+  val remotePlayers: List<RemotePlayerState> = emptyList(),
+  val chatMessages: List<ChatMessage> = emptyList(),
+)
+
+data class MinimapMarker(
+  val x: Float,
+  val z: Float,
+  val kind: MarkerKind,
+)
+
+enum class MarkerKind {
+  SHOP,
+  VEHICLE,
+  NPC,
+  MONUMENT,
+  REMOTE_PLAYER,
+}
