@@ -124,7 +124,7 @@ class GpuMesh(
 }
 
 /**
- * Bakes all static GhostCity architecture (ground, plaza, monument plinth, buildings, shops,
+ * Bakes all static Redland architecture (ground, plaza, monument plinth, buildings, shops,
  * flower planters, tree trunks/canopies, streetlamp poles/bulbs) into ONE single GPU VBO
  * to eliminate ~130 draw calls per frame on entry-level GPUs like Galaxy A14.
  */
