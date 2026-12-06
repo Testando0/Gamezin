@@ -93,8 +93,8 @@ class GhostCityMultiplayerRobolectricTest {
     )
 
     try {
-      client1.connect(url, "p1", "CariocaRP", "GHOST-1", floatArrayOf(0.2f, 0.4f, 0.8f))
-      client2.connect(url, "p2", "MaverickBR", "GHOST-1", floatArrayOf(0.8f, 0.2f, 0.4f))
+      client1.connect(url, "p1", "CariocaRP", "REDLAND-1", floatArrayOf(0.2f, 0.4f, 0.8f))
+      client2.connect(url, "p2", "MaverickBR", "REDLAND-1", floatArrayOf(0.8f, 0.2f, 0.4f))
 
       assertTrue("Both clients should connect to local WS server", bothConnected.await(5, TimeUnit.SECONDS))
 
@@ -106,14 +106,14 @@ class GhostCityMultiplayerRobolectricTest {
         vehicleColor = floatArrayOf(1f, 1f, 0f),
         shirtColor = floatArrayOf(0.8f, 0.2f, 0.4f),
       )
-      client2.sendChat("Salve GhostCity!")
+      client2.sendChat("Salve Redland!")
 
       assertTrue("Client 1 should receive state from Client 2", stateReceived.await(5, TimeUnit.SECONDS))
       assertEquals("MaverickBR", receivedRemoteName)
       assertEquals(12.5f, receivedRemoteX, 0.01f)
 
       assertTrue("Client 1 should receive chat from Client 2", chatReceived.await(5, TimeUnit.SECONDS))
-      assertEquals("MaverickBR:Salve GhostCity!", receivedChat)
+      assertEquals("MaverickBR:Salve Redland!", receivedChat)
 
       client2.disconnect()
       assertTrue("Client 1 should receive leave event when Client 2 disconnects", leaveReceived.await(5, TimeUnit.SECONDS))
