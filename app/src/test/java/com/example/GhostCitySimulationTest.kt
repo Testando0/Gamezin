@@ -101,8 +101,8 @@ class GhostCitySimulationTest {
     assertEquals("Carioca_RP", sim.hudState.value.playerName)
 
     val fallback = sim.setUsername("ab")
-    assertEquals("GhostPlayer", fallback)
-    assertEquals("GhostPlayer", sim.hudState.value.playerName)
+    assertEquals("RedPlayer", fallback)
+    assertEquals("RedPlayer", sim.hudState.value.playerName)
   }
 
   @Test
