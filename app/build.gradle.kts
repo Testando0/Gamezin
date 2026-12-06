@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.redgov.gxcty"
     minSdk = 24
     targetSdk = 36
-    versionCode = 3
-    versionName = "1.1.1"
+    versionCode = 4
+    versionName = "1.1.2"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -64,11 +64,37 @@ android {
     buildConfig = true
   }
   testOptions { unitTests { isIncludeAndroidResources = true } }
+  // O ícone do app (a capa REDGOV) é gerado em tempo de build a partir da arte
+  // em res/raw/redgov_cover_b64.txt, para não precisar commitar PNG binário.
+  sourceSets {
+    getByName("main") {
+      res.srcDirs("src/main/res", "build/generated/redgov-cover")
+    }
+  }
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true
   }
 }
+
+// Gera o ícone do app (drawable/redgov_cover.png) a partir da capa REDGOV
+// guardada como Base64 em res/raw/redgov_cover_b64.txt. O AndroidManifest e o
+// adaptive icon apontam para @drawable/redgov_cover, então o ícone da tela
+// inicial passa a ser a capa do jogo.
+val generateRedgovCoverDrawable by tasks.registering {
+  val rawFile = layout.projectDirectory.file("src/main/res/raw/redgov_cover_b64.txt")
+  val outDir = layout.buildDirectory.dir("generated/redgov-cover/drawable")
+  inputs.file(rawFile)
+  outputs.dir(outDir)
+  doLast {
+    val bytes = java.util.Base64.getMimeDecoder().decode(rawFile.asFile.readText())
+    val image = javax.imageio.ImageIO.read(bytes.inputStream())
+      ?: throw GradleException("Não foi possível decodificar a capa REDGOV (redgov_cover_b64.txt)")
+    val outFile = outDir.get().asFile.apply { mkdirs() }.resolve("redgov_cover.png")
+    javax.imageio.ImageIO.write(image, "png", outFile)
+  }
+}
+tasks.named("preBuild") { dependsOn(generateRedgovCoverDrawable) }
 
 // Configure the Secrets Gradle Plugin to use .env and .env.example files
 // to match the convention used in Web projects.
