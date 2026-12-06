@@ -364,7 +364,7 @@ fun PauseMenuModal(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        Text("REDGOV • GHOSTCITY", color = RedgovPink, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+        Text("REDGOV • REDLAND", color = RedgovPink, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
         Text("Roleplay Urbano • OpenGL ES 3.2 • WebSocket", color = HudTextSecondary, fontSize = 12.sp)
 
         Button(
@@ -418,9 +418,9 @@ fun UsernameModal(
   onDismiss: () -> Unit,
 ) {
   var nameInput by remember(currentUsername) {
-    mutableStateOf(if (currentUsername == "GhostPlayer") "" else currentUsername)
+    mutableStateOf(if (currentUsername == "RedPlayer") "" else currentUsername)
   }
-  val suggestions = listOf("GhostRider", "CariocaRP", "MaverickBR", "ShadowRJ")
+  val suggestions = listOf("RedRider", "CariocaRP", "MaverickBR", "ShadowRJ")
 
   ModalScrim(onDismiss = onDismiss) {
     Surface(
@@ -440,7 +440,7 @@ fun UsernameModal(
           Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.Person, contentDescription = null, tint = RedgovPink)
             Spacer(modifier = Modifier.width(8.dp))
-            Text("Seu Username em GhostCity", color = HudTextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Text("Seu Username em Redland", color = HudTextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
           }
           IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Filled.Close, contentDescription = "Fechar Username", tint = HudTextPrimary)
@@ -555,7 +555,7 @@ fun MultiplayerModal(
             Icon(Icons.Filled.Groups, contentDescription = null, tint = RedgovEmerald)
             Spacer(modifier = Modifier.width(8.dp))
             Column {
-              Text("Multiplayer WebSocket • GhostCity", color = HudTextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+              Text("Multiplayer WebSocket • Redland", color = HudTextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
               val statusText = when (hud.multiplayerStatus) {
                 MultiplayerStatus.CONNECTED -> "Online (${hud.onlineCount} jogador(es) • ${hud.multiplayerPingMs}ms)"
                 MultiplayerStatus.CONNECTING -> "Conectando WebSocket..."
@@ -767,7 +767,7 @@ fun ChatModal(
             Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, tint = RedgovCyan)
             Spacer(modifier = Modifier.width(8.dp))
             Column {
-              Text("Chat GhostCity (${hud.playerName})", color = HudTextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+              Text("Chat Redland (${hud.playerName})", color = HudTextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
               Text(
                 text = if (hud.multiplayerStatus == MultiplayerStatus.CONNECTED) "Online • ${hud.onlineCount} jogador(es)" else "Chat Local (conecte no Multiplayer para falar com todos)",
                 color = if (hud.multiplayerStatus == MultiplayerStatus.CONNECTED) RedgovEmerald else HudTextSecondary,
@@ -921,7 +921,7 @@ fun GlbImportGuideModal(onDismiss: () -> Unit) {
             text = "1. Exporte do Blender em File -> Export -> glTF 2.0 (.glb) com Normals, UVs e +Y Up ativados.\n" +
               "2. Crie a pasta app/src/main/assets/models/ no Android Studio.\n" +
               "3. Adicione os arquivos:\n" +
-              "   • ghostcity_plaza.glb (Praça Central e Prédios)\n" +
+              "   • redland_plaza.glb (Praça Central e Prédios)\n" +
               "   • protagonist.glb (Personagem principal)\n" +
               "   • car_sedan.glb (Lataria do veículo)\n" +
               "4. O GhostCityRenderer carrega automaticamente os .glb se existirem e aplica os shaders dos 3 perfis gráficos (LEVE / MÉDIO / MÁXIMO).",
