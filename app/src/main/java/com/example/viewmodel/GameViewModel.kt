@@ -46,7 +46,7 @@ class GameViewModel : ViewModel() {
   private val _lastWsUrl = MutableStateFlow("ws://192.168.1.10:8765")
   val lastWsUrl: StateFlow<String> = _lastWsUrl.asStateFlow()
 
-  private val _lastRoom = MutableStateFlow("GHOST-1")
+  private val _lastRoom = MutableStateFlow("REDLAND-1")
   val lastRoom: StateFlow<String> = _lastRoom.asStateFlow()
 
   private var prefs: SharedPreferences? = null
@@ -98,7 +98,7 @@ class GameViewModel : ViewModel() {
   }
 
   fun hostLocalMultiplayer(room: String) {
-    val cleanRoom = room.trim().ifBlank { "GHOST-1" }.take(20)
+    val cleanRoom = room.trim().ifBlank { "REDLAND-1" }.take(20)
     _lastRoom.value = cleanRoom
     prefs?.edit()?.putString(KEY_LAST_ROOM, cleanRoom)?.apply()
     simulation.hostLocalMultiplayer(cleanRoom)
@@ -106,7 +106,7 @@ class GameViewModel : ViewModel() {
 
   fun joinMultiplayer(url: String, room: String) {
     val cleanUrl = url.trim()
-    val cleanRoom = room.trim().ifBlank { "GHOST-1" }.take(20)
+    val cleanRoom = room.trim().ifBlank { "REDLAND-1" }.take(20)
     _lastWsUrl.value = cleanUrl
     _lastRoom.value = cleanRoom
     prefs?.edit()
