@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.redgov.gxcty"
     minSdk = 24
     targetSdk = 36
-    versionCode = 4
-    versionName = "1.1.2"
+    versionCode = 5
+    versionName = "1.1.3"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -94,7 +94,12 @@ val generateRedgovCoverDrawable by tasks.registering {
     javax.imageio.ImageIO.write(image, "png", outFile)
   }
 }
+// Amarração explícita: o PNG precisa existir antes do merge de recursos.
+// Só depender de preBuild não garante isso no AGP — foi o que quebrou o
+// build 1.1.2 (resource drawable/redgov_cover not found).
 tasks.named("preBuild") { dependsOn(generateRedgovCoverDrawable) }
+tasks.named("mergeDebugResources") { dependsOn(generateRedgovCoverDrawable) }
+tasks.named("mergeReleaseResources") { dependsOn(generateRedgovCoverDrawable) }
 
 // Configure the Secrets Gradle Plugin to use .env and .env.example files
 // to match the convention used in Web projects.
