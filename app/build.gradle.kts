@@ -1,4 +1,12 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
 
 plugins {
   alias(libs.plugins.android.application)
@@ -16,8 +24,8 @@ android {
     applicationId = "com.aistudio.redgov.gxcty"
     minSdk = 24
     targetSdk = 36
-    versionCode = 5
-    versionName = "1.1.3"
+    versionCode = 6
+    versionName = "1.1.4"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -64,13 +72,6 @@ android {
     buildConfig = true
   }
   testOptions { unitTests { isIncludeAndroidResources = true } }
-  // O ícone do app (a capa REDGOV) é gerado em tempo de build a partir da arte
-  // em res/raw/redgov_cover_b64.txt, para não precisar commitar PNG binário.
-  sourceSets {
-    getByName("main") {
-      res.srcDirs("src/main/res", "build/generated/redgov-cover")
-    }
-  }
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true
@@ -81,25 +82,44 @@ android {
 // guardada como Base64 em res/raw/redgov_cover_b64.txt. O AndroidManifest e o
 // adaptive icon apontam para @drawable/redgov_cover, então o ícone da tela
 // inicial passa a ser a capa do jogo.
-val generateRedgovCoverDrawable by tasks.registering {
-  val rawFile = layout.projectDirectory.file("src/main/res/raw/redgov_cover_b64.txt")
-  val outDir = layout.buildDirectory.dir("generated/redgov-cover/drawable")
-  inputs.file(rawFile)
-  outputs.dir(outDir)
-  doLast {
-    val bytes = java.util.Base64.getMimeDecoder().decode(rawFile.asFile.readText())
+//
+// O diretório gerado é registrado pela API oficial do AGP
+// (variant.sources.res.addGeneratedSourceDirectory), que garante que a task
+// rode antes do merge de recursos — amarrar só em preBuild/mergeDebugResources
+// não funcionou (builds 1.1.2 e 1.1.3 falharam).
+abstract class GenerateRedgovCoverDrawable : DefaultTask() {
+  @get:InputFile
+  @get:PathSensitive(PathSensitivity.NONE)
+  abstract val rawFile: RegularFileProperty
+
+  @get:OutputDirectory
+  abstract val outputDir: DirectoryProperty
+
+  @TaskAction
+  fun generate() {
+    val bytes = java.util.Base64.getMimeDecoder().decode(rawFile.get().asFile.readText())
     val image = javax.imageio.ImageIO.read(bytes.inputStream())
       ?: throw GradleException("Não foi possível decodificar a capa REDGOV (redgov_cover_b64.txt)")
-    val outFile = outDir.get().asFile.apply { mkdirs() }.resolve("redgov_cover.png")
+    val outFile = outputDir.get().asFile.resolve("drawable/redgov_cover.png")
+    outFile.parentFile.mkdirs()
     javax.imageio.ImageIO.write(image, "png", outFile)
   }
 }
-// Amarração explícita: o PNG precisa existir antes do merge de recursos.
-// Só depender de preBuild não garante isso no AGP — foi o que quebrou o
-// build 1.1.2 (resource drawable/redgov_cover not found).
-tasks.named("preBuild") { dependsOn(generateRedgovCoverDrawable) }
-tasks.named("mergeDebugResources") { dependsOn(generateRedgovCoverDrawable) }
-tasks.named("mergeReleaseResources") { dependsOn(generateRedgovCoverDrawable) }
+
+val generateRedgovCoverDrawable =
+  tasks.register<GenerateRedgovCoverDrawable>("generateRedgovCoverDrawable") {
+    rawFile.set(layout.projectDirectory.file("src/main/res/raw/redgov_cover_b64.txt"))
+    outputDir.set(layout.buildDirectory.dir("generated/redgov-cover"))
+  }
+
+androidComponents {
+  onVariants { variant ->
+    variant.sources.res?.addGeneratedSourceDirectory(
+      generateRedgovCoverDrawable,
+      GenerateRedgovCoverDrawable::outputDir,
+    )
+  }
+}
 
 // Configure the Secrets Gradle Plugin to use .env and .env.example files
 // to match the convention used in Web projects.
