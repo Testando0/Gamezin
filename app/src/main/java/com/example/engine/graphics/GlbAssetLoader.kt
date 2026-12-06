@@ -8,16 +8,16 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * Native glTF 2.0 binary (.glb) asset loader for REDGOV / GhostCity.
+ * Native glTF 2.0 binary (.glb) asset loader for REDGOV / Redland.
  *
  * Developers can place custom 3D models into:
- *   app/src/main/assets/models/ghostcity_plaza.glb
+ *   app/src/main/assets/models/redland_plaza.glb
  *   app/src/main/assets/models/protagonist.glb
  *   app/src/main/assets/models/car_sedan.glb
  *
  * If an asset is present, this loader parses the glTF JSON + BIN chunks (magic 0x46546C67),
  * extracts POSITION, NORMAL, TEXCOORD_0, and INDICES buffers, and uploads them directly
- * to an OpenGL ES 3.2 VAO/VBO. Otherwise, GhostCity seamlessly renders its built-in
+ * to an OpenGL ES 3.2 VAO/VBO. Otherwise, Redland seamlessly renders its built-in
  * procedural 3D meshes.
  */
 object GlbAssetLoader {
