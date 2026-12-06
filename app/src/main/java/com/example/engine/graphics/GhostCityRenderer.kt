@@ -196,7 +196,7 @@ class GhostCityRenderer(
     // Only attempt .glb parsing if user actually added custom files under assets/models/
     val modelFiles = try { context.assets.list("models") } catch (_: Exception) { null }
     if (modelFiles != null && modelFiles.isNotEmpty()) {
-      customPlazaGlb = GlbAssetLoader.tryLoadFromAssets(context, "models/ghostcity_plaza.glb")
+      customPlazaGlb = GlbAssetLoader.tryLoadFromAssets(context, "models/redland_plaza.glb")
       customPlayerGlb = GlbAssetLoader.tryLoadFromAssets(context, "models/protagonist.glb")
       customCarGlb = GlbAssetLoader.tryLoadFromAssets(context, "models/car_sedan.glb")
     }
@@ -616,7 +616,7 @@ class GhostCityRenderer(
     GLES32.glBindTexture(GLES32.GL_TEXTURE_2D, signTextureId)
     GLES32.glUniform1i(uSignTex, 0)
 
-    // Large South-facing front marquee right under the glowing GhostCity heart
+    // Large South-facing front marquee right under the glowing Redland heart
     Mat4.trs(0f, 1.02f, mz + 2.07f, 0f, 0f, 0f, 7.30f, 1.02f, 1f, modelMatrix)
     GLES32.glUniformMatrix4fv(uSignModel, 1, false, modelMatrix, 0)
     quadXyMesh.draw()
@@ -648,7 +648,7 @@ class GhostCityRenderer(
     }
     canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), glowPaint)
 
-    // Main title: GHOSTCITY (extra bold, bright white with neon pink glow)
+    // Main title: REDLAND (extra bold, bright white with neon pink glow)
     val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
       color = 0xFFFFFFFF.toInt()
       textSize = 124f
@@ -657,9 +657,9 @@ class GhostCityRenderer(
       letterSpacing = 0.08f
       setShadowLayer(18f, 0f, 0f, 0xFFFF4DA6.toInt())
     }
-    canvas.drawText("GHOSTCITY", w * 0.5f, 142f, titlePaint)
+    canvas.drawText("REDLAND", w * 0.5f, 142f, titlePaint)
 
-    // Subtitle: A CIDADE DO AMOR - REDRP
+    // Subtitle: A CIDADE DO AMOR - REDGOV
     val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
       color = 0xFFFFD6EC.toInt()
       textSize = 36f
@@ -667,7 +667,7 @@ class GhostCityRenderer(
       textAlign = Paint.Align.CENTER
       letterSpacing = 0.16f
     }
-    canvas.drawText("A CIDADE DO AMOR - REDRP", w * 0.5f, 206f, subPaint)
+    canvas.drawText("A CIDADE DO AMOR - REDGOV", w * 0.5f, 206f, subPaint)
 
     val texIds = IntArray(1)
     GLES32.glGenTextures(1, texIds, 0)
