@@ -537,7 +537,7 @@ private fun CircularMinimap(hud: HudSnapshot) {
       drawCircle(color = Color(0x44FFFFFF), radius = radius - 1f, style = Stroke(width = 2f))
     }
 
-    // North indicator & GhostCity time badge
+    // North indicator & Redland time badge
     Text(
       text = "N",
       color = RedgovEmerald,
@@ -555,7 +555,7 @@ private fun CircularMinimap(hud: HudSnapshot) {
         .padding(bottom = 5.dp),
     ) {
       Text(
-        text = "10:31 SOL",
+        text = "REDLAND",
         color = Color.White,
         fontSize = 8.sp,
         fontWeight = FontWeight.Bold,
@@ -639,7 +639,7 @@ fun VirtualJoystick(
         drawCircle(color = Color(0x55FFFFFF), radius = r, center = center, style = Stroke(width = 2.5f))
         drawCircle(color = Color(0x33FFFFFF), radius = r * 0.55f, center = center, style = Stroke(width = 1.5f))
 
-        // Glowing golden thumbstick (matches GhostCity screenshot!)
+        // Glowing golden thumbstick (matches Redland screenshot!)
         val thumbCenter = center + thumbOffset * 0.42f
         drawCircle(
           brush = Brush.radialGradient(
