@@ -55,8 +55,8 @@ class GhostCityWebSocketClient(
   private var webSocket: WebSocket? = null
   @Volatile private var connected = false
   @Volatile private var currentPlayerId = ""
-  @Volatile private var currentUsername = "GhostPlayer"
-  @Volatile private var currentRoom = "GHOST-1"
+  @Volatile private var currentUsername = "RedPlayer"
+  @Volatile private var currentRoom = "REDLAND-1"
 
   fun connect(url: String, playerId: String, username: String, room: String, shirtColor: FloatArray) {
     disconnect()
@@ -227,7 +227,7 @@ class GhostCityWebSocketClient(
         val pid = json.optString("id")
         if (pid.isBlank() || pid == currentPlayerId) return
         val uname = json.optString("username", "Jogador")
-        listener.onChatMessage("system", "GhostCity", "$uname entrou na sala!")
+        listener.onChatMessage("system", "Redland", "$uname entrou na sala!")
       }
       "leave" -> {
         val pid = json.optString("id")
