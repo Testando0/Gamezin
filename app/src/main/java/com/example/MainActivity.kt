@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
@@ -19,6 +21,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.ChatModal
+import com.example.ui.CoverScreen
 import com.example.ui.GhostCitySurfaceView
 import com.example.ui.GlbImportGuideModal
 import com.example.ui.GraphicsSettingsModal
@@ -60,6 +63,7 @@ class MainActivity : ComponentActivity() {
         val nametags by gameViewModel.projectedNametags.collectAsStateWithLifecycle()
         val lastWsUrl by gameViewModel.lastWsUrl.collectAsStateWithLifecycle()
         val lastRoom by gameViewModel.lastRoom.collectAsStateWithLifecycle()
+        var showCover by remember { mutableStateOf(true) }
 
         val glSurfaceView = remember {
           GhostCitySurfaceView(context, gameViewModel.world, gameViewModel.simulation)
@@ -170,6 +174,10 @@ class MainActivity : ComponentActivity() {
             )
 
             ActiveModal.NONE -> Unit
+          }
+
+          if (showCover) {
+            CoverScreen(onEnter = { showCover = false })
           }
         }
       }
