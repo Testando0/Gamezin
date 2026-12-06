@@ -27,7 +27,7 @@ data class PlazaBench(
 data class PlayerState(
   val position: Vec3 = Vec3(0f, 0f, 15.5f),
   val velocity: Vec3 = Vec3.ZERO,
-  val yawDeg: Float = 180f, // Facing North (-Z) toward the GhostCity Heart Monument
+  val yawDeg: Float = 180f, // Facing North (-Z) toward the Redland Heart Monument
   val posture: PlayerPosture = PlayerPosture.IDLE,
   val isGrounded: Boolean = true,
   val isSprinting: Boolean = false,
@@ -226,7 +226,7 @@ data class ProjectedNametag(
 )
 
 data class HudSnapshot(
-  val playerName: String = "GhostPlayer",
+  val playerName: String = "RedPlayer",
   val cash: Int = 500,
   val health: Float = 100f,
   val hunger: Float = 86f,
@@ -238,7 +238,7 @@ data class HudSnapshot(
   val vehicleName: String = "",
   val vehicleSpeedKmh: Int = 0,
   val contextualAction: ContextualAction = ContextualAction.None,
-  val currentAreaName: String = "Praça Central - GhostCity",
+  val currentAreaName: String = "Praça Central - Redland",
   val playerX: Float = 0f,
   val playerZ: Float = 15.5f,
   val playerYawDeg: Float = 180f,
@@ -256,7 +256,7 @@ data class HudSnapshot(
   val multiplayerPingMs: Int = 0,
   val onlineCount: Int = 1,
   val hostLanUrl: String? = null,
-  val currentRoom: String = "GHOST-1",
+  val currentRoom: String = "REDLAND-1",
   val remotePlayers: List<RemotePlayerState> = emptyList(),
   val chatMessages: List<ChatMessage> = emptyList(),
 )
