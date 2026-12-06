@@ -32,6 +32,7 @@ class GhostCityWorld {
     buildCentralPlazaAndMonument()
     buildPerimeterSkylineAndShops()
     buildPropsTreesAndLamps()
+    buildRedlandExpansion()
   }
 
   private fun addBox(
@@ -175,13 +176,13 @@ class GhostCityWorld {
     addBox(0f, 0.32f, fz, 1.4f, 0.08f, 1.4f, floatArrayOf(0.32f, 0.86f, 1.0f), MaterialKind.EMISSIVE_NEON, emissive = 0.65f, hasCollider = false, blocksCamera = false)
     solidColliders.add(AABB(-2.95f, 0f, fz - 2.95f, 2.95f, 1.5f, fz + 2.95f))
 
-    // --- HERO MONUMENT PEDESTAL & GIANT ILLUMINATED "GHOSTCITY" SIGN at (0, 0, -8.5) ---
+    // --- HERO MONUMENT PEDESTAL & GIANT ILLUMINATED "REDLAND" SIGN at (0, 0, -8.5) ---
     val mz = monumentCenter.z
     addBox(0f, 0.22f, mz, 10.2f, 0.28f, 6.0f, marbleTop, MaterialKind.PLAZA_TILE, hasCollider = true, blocksCamera = false)
     addBox(0f, 0.95f, mz, 8.2f, 1.24f, 3.8f, burgundy, MaterialKind.MATTE_PLASTER, hasCollider = true, blocksCamera = false)
     addBox(0f, 1.62f, mz, 8.5f, 0.12f, 4.1f, marbleTop, MaterialKind.PLAZA_TILE, hasCollider = false, blocksCamera = false)
 
-    // Large Front Sign Board ("GHOSTCITY - A CIDADE DO AMOR - REDRP") facing South
+    // Large Front Sign Board ("REDLAND - A CIDADE DO AMOR - REDGOV") facing South
     addBox(0f, 1.02f, mz + 1.96f, 7.45f, 1.08f, 0.18f, darkSign, MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
     addBox(0f, 1.58f, mz + 1.99f, 7.55f, 0.07f, 0.20f, pinkGlow, MaterialKind.EMISSIVE_NEON, emissive = 0.90f, hasCollider = false, blocksCamera = false)
     addBox(0f, 0.46f, mz + 1.99f, 7.55f, 0.07f, 0.20f, pinkGlow, MaterialKind.EMISSIVE_NEON, emissive = 0.90f, hasCollider = false, blocksCamera = false)
@@ -235,18 +236,18 @@ class GhostCityWorld {
     )
     shops += ShopDefinition(
       id = "shop_cafe",
-      name = "Café & Burger Ghost",
+      name = "Café & Burger Red",
       subtitle = "Lanchonete 24h • Praça Norte",
       category = ShopCategory.RESTAURANT,
       clerkName = "Lucas (Atendente)",
-      clerkGreeting = "Bem-vindo ao Café & Burger Ghost! Quer um lanche quentinho?",
+      clerkGreeting = "Bem-vindo ao Café & Burger Red! Quer um lanche quentinho?",
       doorPosition = Vec3(-14f, 0f, -35f),
       clerkPosition = Vec3(-14f, 0f, -42.5f),
       interiorBounds = AABB(-19.2f, 0f, -44f, -8.8f, 4f, -35.2f),
       items = listOf(
-        ShopItem("burger_ghost", "X-Ghost Burger", "Hambúrguer artesanal duplo com queijo cheddar.", 22, 42f, 10f),
+        ShopItem("burger_ghost", "X-Red Burger", "Hambúrguer artesanal duplo com queijo cheddar.", 22, 42f, 10f),
         ShopItem("salgado_coxinha", "Coxinha Dourada", "Salgado crocante recheado com frango temperado.", 9, 20f, 3f),
-        ShopItem("combo_cafe", "Café Expresso + Pão", "Energia rápida para explorar GhostCity.", 14, 26f, 5f),
+        ShopItem("combo_cafe", "Café Expresso + Pão", "Energia rápida para explorar Redland.", 14, 26f, 5f),
         ShopItem("agua_cafe", "Água Mineral 500ml", "Hidratação pura e refrescante.", 5, 14f, 2f, isDrink = true),
       ),
     )
@@ -276,7 +277,7 @@ class GhostCityWorld {
       interiorBounds = AABB(8.8f, 0f, -44f, 19.2f, 4f, -35.2f),
       items = listOf(
         ShopItem("sanduiche_nat", "Sanduíche Natural", "Pão integral, peito de peru e salada fresca.", 15, 30f, 6f),
-        ShopItem("marmita_exec", "Marmita GhostCity", "Prato completo com arroz, feijão e bife acebolado.", 28, 58f, 14f),
+        ShopItem("marmita_exec", "Marmita Redland", "Prato completo com arroz, feijão e bife acebolado.", 28, 58f, 14f),
         ShopItem("barra_cereal", "Barra Energética", "Lanche leve para guardar na mochila.", 7, 15f, 2f),
         ShopItem("refri_lata", "Refrigerante Cola", "Lata bem gelada 350ml.", 8, 18f, 0f, isDrink = true),
       ),
@@ -308,7 +309,7 @@ class GhostCityWorld {
       items = listOf(
         ShopItem("acai_500", "Açaí Turbinado 500ml", "Com granola, banana e leite condensado.", 20, 45f, 8f),
         ShopItem("suco_laranja", "Suco Natural 400ml", "Laranja fresca espremida na hora.", 10, 22f, 5f, isDrink = true),
-        ShopItem("energetico", "Ghost Energy 473ml", "Recarrega a energia para correr pela cidade.", 12, 24f, 2f, isDrink = true),
+        ShopItem("energetico", "Red Energy 473ml", "Recarrega a energia para correr pela cidade.", 12, 24f, 2f, isDrink = true),
         ShopItem("agua_coco", "Água de Coco Gelada", "Refresco tropical natural.", 8, 18f, 4f, isDrink = true),
       ),
     )
@@ -513,6 +514,106 @@ class GhostCityWorld {
     )
   }
 
+  /**
+   * Expansão de Redland: novos bairros ao redor da praça central, inspirados na
+   * capa do jogo — Morro Redland (nordeste, com letreiro iluminado), Ponte
+   * Vermelha (sul), Parque Redland (sudeste) e Posto Redland (sudoeste), ligados
+   * pela Avenida Redland, um segundo anel viário em volta da cidade.
+   */
+  private fun buildRedlandExpansion() {
+    val asphalt = floatArrayOf(0.18f, 0.20f, 0.23f)
+    val whiteLine = floatArrayOf(0.90f, 0.91f, 0.93f)
+    val redDeck = floatArrayOf(0.55f, 0.12f, 0.18f)
+    val redNeon = floatArrayOf(1.00f, 0.15f, 0.25f)
+    val rockDark = floatArrayOf(0.32f, 0.30f, 0.36f)
+    val rockTop = floatArrayOf(0.38f, 0.55f, 0.34f)
+    val terracotta = floatArrayOf(0.84f, 0.55f, 0.42f)
+    val sandyYellow = floatArrayOf(0.86f, 0.75f, 0.52f)
+    val skyBlueTower = floatArrayOf(0.56f, 0.68f, 0.79f)
+    val warmCream = floatArrayOf(0.88f, 0.84f, 0.76f)
+    val darkAwning = floatArrayOf(0.13f, 0.15f, 0.19f)
+
+    // --- AVENIDA REDLAND: segundo anel viário (raio ~55) ---
+    addBox(0f, 0.012f, -55f, 124f, 0.02f, 6f, asphalt, MaterialKind.ASPHALT_ROAD, hasCollider = false, blocksCamera = false)
+    addBox(0f, 0.012f, 55f, 124f, 0.02f, 6f, asphalt, MaterialKind.ASPHALT_ROAD, hasCollider = false, blocksCamera = false)
+    addBox(-55f, 0.012f, 0f, 6f, 0.02f, 124f, asphalt, MaterialKind.ASPHALT_ROAD, hasCollider = false, blocksCamera = false)
+    addBox(55f, 0.012f, 0f, 6f, 0.02f, 124f, asphalt, MaterialKind.ASPHALT_ROAD, hasCollider = false, blocksCamera = false)
+    for (i in -8..8) {
+      val p = i * 6.5f
+      addBox(p, 0.018f, -55f, 3.0f, 0.02f, 0.25f, whiteLine, MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
+      addBox(p, 0.018f, 55f, 3.0f, 0.02f, 0.25f, whiteLine, MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
+      addBox(-55f, 0.018f, p, 0.25f, 0.02f, 3.0f, whiteLine, MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
+      addBox(55f, 0.018f, p, 0.25f, 0.02f, 3.0f, whiteLine, MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
+    }
+
+    // --- MORRO REDLAND (nordeste): morro em terraços + letreiro iluminado ---
+    addBox(66f, 1.0f, -66f, 30f, 2f, 30f, rockDark, MaterialKind.MATTE_PLASTER)
+    addBox(66f, 2.6f, -66f, 22f, 1.6f, 22f, rockDark, MaterialKind.MATTE_PLASTER)
+    addBox(66f, 4.0f, -66f, 14f, 1.4f, 14f, rockTop, MaterialKind.GRASS_FOLIAGE)
+    // Pilares e barra neon do letreiro REDLAND no topo do morro
+    addBox(58f, 7.5f, -79f, 1.2f, 6f, 1.2f, darkAwning, MaterialKind.MATTE_PLASTER)
+    addBox(74f, 7.5f, -79f, 1.2f, 6f, 1.2f, darkAwning, MaterialKind.MATTE_PLASTER)
+    addBox(66f, 10.8f, -79f, 18f, 1.4f, 1f, redNeon, MaterialKind.EMISSIVE_NEON, emissive = 0.95f, hasCollider = false, blocksCamera = false)
+
+    // --- PONTE VERMELHA (sul): tabuleiro sobre a avenida sul ---
+    addBox(0f, 2.4f, 58f, 60f, 0.6f, 8f, redDeck, MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
+    addBox(0f, 3.3f, 54.1f, 60f, 0.6f, 0.4f, redNeon, MaterialKind.EMISSIVE_NEON, emissive = 0.85f, hasCollider = false, blocksCamera = false)
+    addBox(0f, 3.3f, 61.9f, 60f, 0.6f, 0.4f, redNeon, MaterialKind.EMISSIVE_NEON, emissive = 0.85f, hasCollider = false, blocksCamera = false)
+    for (px in listOf(-20f, -7f, 7f, 20f)) {
+      addBox(px, 1.0f, 58f, 1.6f, 2f, 1.6f, rockDark, MaterialKind.MATTE_PLASTER)
+    }
+
+    // --- NOVOS BAIRROS: torres no anel externo ---
+    addBox(-70f, 14f, -70f, 16f, 28f, 14f, terracotta, MaterialKind.BUILDING_WINDOWS) // Bairro Alto NW
+    addBox(72f, 12f, -38f, 14f, 24f, 16f, skyBlueTower, MaterialKind.BUILDING_WINDOWS) // Bairro Alto NE
+    addBox(72f, 13f, 10f, 12f, 26f, 14f, terracotta, MaterialKind.BUILDING_WINDOWS) // Leste
+    addBox(-72f, 12f, -10f, 12f, 24f, 14f, skyBlueTower, MaterialKind.BUILDING_WINDOWS) // Oeste
+    addBox(70f, 11f, 40f, 18f, 22f, 14f, warmCream, MaterialKind.BUILDING_WINDOWS) // Vila Sul SE
+    addBox(-70f, 10f, 40f, 16f, 20f, 16f, sandyYellow, MaterialKind.BUILDING_WINDOWS) // Vila Sul SW
+    addBox(-70f, 7f, 70f, 14f, 14f, 12f, terracotta, MaterialKind.BUILDING_WINDOWS) // Sul-Oeste
+    addBox(70f, 8f, 72f, 14f, 16f, 12f, skyBlueTower, MaterialKind.BUILDING_WINDOWS) // Sul-Leste
+
+    // --- PARQUE REDLAND (sudeste): gramado, árvores e bancos ---
+    val parkGrass = floatArrayOf(0.32f, 0.56f, 0.31f)
+    addBox(48f, 0.08f, 48f, 20f, 0.08f, 20f, parkGrass, MaterialKind.GRASS_FOLIAGE, hasCollider = false, blocksCamera = false)
+    addDetailedBench(44f, 42f, 180f)
+    addDetailedBench(52f, 54f, 0f)
+    val parkTrees = listOf(
+      Vec3(40f, 0f, 42f), Vec3(56f, 0f, 42f),
+      Vec3(40f, 0f, 54f), Vec3(56f, 0f, 54f),
+    )
+    treePositions += parkTrees
+    for (t in parkTrees) {
+      solidColliders.add(AABB(t.x - 0.60f, 0f, t.z - 0.60f, t.x + 0.60f, 4f, t.z + 0.60f))
+    }
+
+    // --- POSTO REDLAND (sudoeste): cobertura, pilares e bombas ---
+    addBox(-58f, 4.2f, 28f, 14f, 0.6f, 10f, redDeck, MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
+    addBox(-58f, 4.6f, 28f, 14.4f, 0.25f, 10.4f, redNeon, MaterialKind.EMISSIVE_NEON, emissive = 0.8f, hasCollider = false, blocksCamera = false)
+    for ((px, pz) in listOf(-64f to 24f, -52f to 24f, -64f to 32f, -52f to 32f)) {
+      addBox(px, 2.0f, pz, 0.5f, 4f, 0.5f, darkAwning, MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
+    }
+    for (px in listOf(-62f, -58f, -54f)) {
+      addBox(px, 0.7f, 28f, 1f, 1.4f, 0.6f, floatArrayOf(0.92f, 0.92f, 0.94f), MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
+    }
+
+    // --- Mais árvores e postes ao longo da Avenida Redland ---
+    val avenueTrees = listOf(
+      Vec3(-55f, 0f, -20f), Vec3(55f, 0f, -20f),
+      Vec3(-55f, 0f, 20f), Vec3(55f, 0f, 20f),
+      Vec3(-20f, 0f, -55f), Vec3(20f, 0f, 55f),
+    )
+    treePositions += avenueTrees
+    for (t in avenueTrees) {
+      solidColliders.add(AABB(t.x - 0.60f, 0f, t.z - 0.60f, t.x + 0.60f, 4f, t.z + 0.60f))
+    }
+    lampPositions += listOf(
+      Vec3(-55f, 0f, -55f), Vec3(55f, 0f, -55f),
+      Vec3(-55f, 0f, 55f), Vec3(55f, 0f, 55f),
+      Vec3(-48f, 0f, 48f), Vec3(48f, 0f, -48f),
+    )
+  }
+
   fun createInitialVehicles(): List<VehicleState> {
     val ringWaypointsCW = listOf(
       Vec3(-27.5f, 0f, -27.5f),
@@ -531,7 +632,7 @@ class GhostCityWorld {
       // Parked Player-ready Yellow Sedan on the South plaza curb (just like screenshot!)
       VehicleState(
         id = "car_taxi",
-        displayName = "Ghost Taxi Sedan",
+        displayName = "Red Taxi Sedan",
         kind = VehicleKind.TAXI_SEDAN,
         colorRgb = floatArrayOf(0.95f, 0.78f, 0.18f),
         position = Vec3(-9.5f, 0f, 26.8f),
@@ -540,7 +641,7 @@ class GhostCityWorld {
       // Parked Mint/Cyan Sedan on the North-East plaza curb (just like screenshot!)
       VehicleState(
         id = "car_mint",
-        displayName = "GhostCity Compact",
+        displayName = "Redland Compact",
         kind = VehicleKind.CITY_SEDAN,
         colorRgb = floatArrayOf(0.32f, 0.80f, 0.74f),
         position = Vec3(10.5f, 0f, 26.8f),
@@ -555,7 +656,7 @@ class GhostCityWorld {
         position = Vec3(-26.8f, 0f, 8.5f),
         yawDeg = 0f,
       ),
-      // Autonomous Traffic Cars cruising the GhostCity ring avenue
+      // Autonomous Traffic Cars cruising the Redland ring avenue
       VehicleState(
         id = "traffic_1",
         displayName = "Sedan Urbano",
@@ -569,13 +670,39 @@ class GhostCityWorld {
       ),
       VehicleState(
         id = "traffic_2",
-        displayName = "Taxi GhostCity",
+        displayName = "Taxi Redland",
         kind = VehicleKind.TAXI_SEDAN,
         colorRgb = floatArrayOf(0.94f, 0.76f, 0.20f),
         position = Vec3(31.5f, 0f, 10f),
         yawDeg = 180f,
         isTraffic = true,
         routeWaypoints = ringWaypointsCCW,
+        currentWaypointIdx = 1,
+      ),
+      // Parked pickup no Posto Redland (sudoeste)
+      VehicleState(
+        id = "car_posto",
+        displayName = "Redland Pickup",
+        kind = VehicleKind.CITY_SEDAN,
+        colorRgb = floatArrayOf(0.86f, 0.18f, 0.28f),
+        position = Vec3(-52f, 0f, 36f),
+        yawDeg = 180f,
+      ),
+      // Trânsito na Avenida Redland (anel externo, raio ~55)
+      VehicleState(
+        id = "traffic_3",
+        displayName = "Sedan Avenida Redland",
+        kind = VehicleKind.CITY_SEDAN,
+        colorRgb = floatArrayOf(0.32f, 0.80f, 0.74f),
+        position = Vec3(55f, 0f, 0f),
+        yawDeg = 0f,
+        isTraffic = true,
+        routeWaypoints = listOf(
+          Vec3(55f, 0f, 55f),
+          Vec3(-55f, 0f, 55f),
+          Vec3(-55f, 0f, -55f),
+          Vec3(55f, 0f, -55f),
+        ),
         currentWaypointIdx = 1,
       ),
     )
@@ -608,7 +735,7 @@ class GhostCityWorld {
       )
     }
 
-    // 8 Walking Citizens strolling through GhostCity Plaza and sidewalks
+    // 12 Walking Citizens strolling through Redland Plaza, sidewalks and new districts
     val walkRoutes = listOf(
       listOf(Vec3(-10f, 0f, 18f), Vec3(10f, 0f, 18f), Vec3(10f, 0f, -15f), Vec3(-10f, 0f, -15f)),
       listOf(Vec3(12f, 0f, -16f), Vec3(-12f, 0f, -16f), Vec3(-12f, 0f, 16f), Vec3(12f, 0f, 16f)),
@@ -616,6 +743,11 @@ class GhostCityWorld {
       listOf(Vec3(21f, 0f, 21f), Vec3(-21f, 0f, 21f), Vec3(-21f, 0f, -21f), Vec3(21f, 0f, -21f)),
       listOf(Vec3(-36f, 0f, -24f), Vec3(-36f, 0f, 24f)),
       listOf(Vec3(36f, 0f, 24f), Vec3(36f, 0f, -24f)),
+      // Novos bairros de Redland: Morro, Parque, Posto e Ponte Vermelha
+      listOf(Vec3(48f, 0f, 40f), Vec3(56f, 0f, 48f), Vec3(48f, 0f, 56f), Vec3(40f, 0f, 48f)),
+      listOf(Vec3(-58f, 0f, 22f), Vec3(-58f, 0f, 36f), Vec3(-48f, 0f, 36f), Vec3(-48f, 0f, 22f)),
+      listOf(Vec3(-55f, 0f, -55f), Vec3(55f, 0f, -55f), Vec3(55f, 0f, 55f), Vec3(-55f, 0f, 55f)),
+      listOf(Vec3(-20f, 0f, 52f), Vec3(20f, 0f, 52f), Vec3(20f, 0f, 64f), Vec3(-20f, 0f, 64f)),
       listOf(Vec3(-24f, 0f, -36f), Vec3(24f, 0f, -36f)),
       listOf(Vec3(24f, 0f, 36f), Vec3(-24f, 0f, 36f)),
     )
