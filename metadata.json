@@ -1,6 +1,6 @@
 {
   "name": "REDGOV",
-  "description": "Jogo de mundo aberto em 3ª pessoa estilo Roleplay Urbano ambientado em GhostCity, com OpenGL ES 3.2, física de veículos, NPCs, sistema de fome, comércios e 3 perfis gráficos.",
+  "description": "Jogo de mundo aberto em 3ª pessoa estilo Roleplay Urbano ambientado em Redland, com OpenGL ES 3.2, física de veículos, NPCs, sistema de fome, comércios e 3 perfis gráficos.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
