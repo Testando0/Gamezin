@@ -18,7 +18,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 
 /**
- * Embedded RFC 6455 WebSocket Server for REDGOV / GhostCity LAN & Local Hosting.
+ * Embedded RFC 6455 WebSocket Server for REDGOV / Redland LAN & Local Hosting.
  * Allows any device running REDGOV (or any standard WebSocket client) on the same Wi-Fi/LAN
  * to connect to ws://<host-ip>:8765 and play multiplayer in real time with zero external setup.
  */
@@ -55,7 +55,7 @@ class LocalGhostCityWsServer(
     val out: OutputStream,
   ) {
     @Volatile var playerId: String? = null
-    @Volatile var room: String = "GHOST-1"
+    @Volatile var room: String = "REDLAND-1"
     @Volatile var username: String = "Player"
     val writeLock = Any()
 
@@ -205,7 +205,7 @@ class LocalGhostCityWsServer(
       "join" -> {
         sender.playerId = json.optString("id")
         sender.username = json.optString("username", "Player")
-        sender.room = json.optString("room", "GHOST-1")
+        sender.room = json.optString("room", "REDLAND-1")
         val welcome = JSONObject()
           .put("type", "welcome")
           .put("id", sender.playerId)
