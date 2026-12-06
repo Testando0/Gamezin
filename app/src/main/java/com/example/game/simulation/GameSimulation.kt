@@ -59,9 +59,9 @@ class GameSimulation(
   private val stateLock = Any()
 
   private var player = PlayerState()
-  private var playerUsername = "GhostPlayer"
+  private var playerUsername = "RedPlayer"
   private val localPlayerId = UUID.randomUUID().toString().take(8)
-  private var localShirtColor = shirtColorFromName("GhostPlayer")
+  private var localShirtColor = shirtColorFromName("RedPlayer")
 
   private val vehicles = world.createInitialVehicles().toMutableList()
   private val npcs = world.createInitialNpcs().toMutableList()
@@ -101,7 +101,7 @@ class GameSimulation(
   private var multiplayerStatusDetail: String? = null
   private var multiplayerPingMs = 0
   private var onlineCount = 1
-  private var currentRoom = "GHOST-1"
+  private var currentRoom = "REDLAND-1"
   private var hostLanUrl: String? = null
   private var wsServer: LocalGhostCityWsServer? = null
   private val netExecutor = Executors.newSingleThreadExecutor()
@@ -129,7 +129,7 @@ class GameSimulation(
             appendChatLocked(
               ChatMessage(
                 id = "sys_${System.nanoTime()}",
-                senderName = "GhostCity",
+                senderName = "Redland",
                 text = "Conectado como $playerUsername na sala $currentRoom",
                 isSystem = true,
               )
@@ -191,7 +191,7 @@ class GameSimulation(
             appendChatLocked(
               ChatMessage(
                 id = "leave_${System.nanoTime()}",
-                senderName = "GhostCity",
+                senderName = "Redland",
                 text = "${removed.username} saiu da sala",
                 isSystem = true,
               )
@@ -291,7 +291,7 @@ class GameSimulation(
       .trim()
       .replace(Regex("[^A-Za-z0-9_.-]"), "")
       .take(16)
-    val finalName = if (sanitized.length >= 3) sanitized else "GhostPlayer"
+    val finalName = if (sanitized.length >= 3) sanitized else "RedPlayer"
 
     val shouldBroadcast: Boolean
     val pSnapshot: PlayerState
@@ -328,10 +328,10 @@ class GameSimulation(
   }
 
   fun hostLocalMultiplayer(
-    room: String = "GHOST-1",
+    room: String = "REDLAND-1",
     port: Int = LocalGhostCityWsServer.DEFAULT_PORT,
   ) {
-    val cleanRoom = room.trim().ifBlank { "GHOST-1" }.take(20)
+    val cleanRoom = room.trim().ifBlank { "REDLAND-1" }.take(20)
     synchronized(stateLock) {
       multiplayerStatus = MultiplayerStatus.CONNECTING
       multiplayerStatusDetail = "Iniciando servidor WebSocket..."
@@ -371,8 +371,8 @@ class GameSimulation(
     }
   }
 
-  fun joinMultiplayer(url: String, room: String = "GHOST-1") {
-    val cleanRoom = room.trim().ifBlank { "GHOST-1" }.take(20)
+  fun joinMultiplayer(url: String, room: String = "REDLAND-1") {
+    val cleanRoom = room.trim().ifBlank { "REDLAND-1" }.take(20)
     val cleanUrl = url.trim()
     netExecutor.execute {
       wsServer?.stop()
@@ -921,7 +921,7 @@ class GameSimulation(
           }
         }
       } else if (v.isTraffic && v.routeWaypoints.isNotEmpty()) {
-        // Autonomous GhostCity ring road traffic AI
+        // Autonomous Redland ring road traffic AI
         val targetWp = v.routeWaypoints[v.currentWaypointIdx]
         val dx = targetWp.x - v.position.x
         val dz = targetWp.z - v.position.z
@@ -1146,7 +1146,7 @@ class GameSimulation(
     if (nextHunger <= 0f) {
       nextHealth = max(0f, nextHealth - 1.8f * dt)
       if (nextHealth <= 0f) {
-        // Respawn in GhostCity Central Plaza with hospital fee
+        // Respawn in Redland Central Plaza with hospital fee
         player = player.copy(
           position = Vec3(0f, 0f, 15.5f),
           velocity = Vec3.ZERO,
@@ -1357,10 +1357,17 @@ class GameSimulation(
     }
     val ax = abs(player.position.x)
     val az = abs(player.position.z)
+    val px = player.position.x
+    val pz = player.position.z
     return when {
-      ax <= 24f && az <= 24f -> "Praça Central • GhostCity"
-      ax <= 35f && az <= 35f -> "Avenida Central • GhostCity"
-      else -> "Calçada Comercial • GhostCity"
+      px > 45f && pz < -45f -> "Morro Redland • Redland"
+      pz > 52f -> "Ponte Vermelha • Redland"
+      px > 40f && pz > 40f -> "Parque Redland • Redland"
+      px < -45f && pz > 20f -> "Posto Redland • Redland"
+      ax <= 24f && az <= 24f -> "Praça Central • Redland"
+      ax <= 35f && az <= 35f -> "Avenida Central • Redland"
+      ax <= 58f && az <= 58f -> "Avenida Redland • Redland"
+      else -> "Calçada Comercial • Redland"
     }
   }
 
