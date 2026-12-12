@@ -44,10 +44,10 @@ class SoundEffectsEngine {
     lastShotTimeMs = now
 
     val (duration, crackGain, bodyFreq, bodyGain, tailGain) = when (weapon) {
-      WeaponKind.PISTOL -> ShotParams(0.42f, 0.95f, 150.0, 0.75f, 0.20f)
-      WeaponKind.SMG -> ShotParams(0.30f, 0.80f, 175.0, 0.55f, 0.14f)
-      WeaponKind.SHOTGUN -> ShotParams(0.70f, 1.0f, 95.0, 1.0f, 0.30f)
-      WeaponKind.RIFLE -> ShotParams(0.60f, 1.0f, 120.0, 0.90f, 0.34f)
+      WeaponKind.PISTOL -> ShotParams(0.42, 0.95, 150.0, 0.75, 0.20)
+      WeaponKind.SMG -> ShotParams(0.30, 0.80, 175.0, 0.55, 0.14)
+      WeaponKind.SHOTGUN -> ShotParams(0.70, 1.0, 95.0, 1.0, 0.30)
+      WeaponKind.RIFLE -> ShotParams(0.60, 1.0, 120.0, 0.90, 0.34)
       WeaponKind.NONE -> return
     }
     val random = Random(now)
