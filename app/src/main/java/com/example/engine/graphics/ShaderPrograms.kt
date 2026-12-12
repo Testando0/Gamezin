@@ -77,13 +77,38 @@ void main() {
     vec3 albedo = vColor;
     float emissive = vEmissive;
 
-    // Fast branchless-friendly stylized window & plaza tile detail (zero trig!)
-    if (vMatKind > 1.5 && vMatKind < 2.5 && abs(N.y) < 0.45 && vWorldPos.y > 4.2) {
-        vec2 w = fract(vec2(vWorldPos.x + vWorldPos.z, vWorldPos.y * 0.8) * 0.42);
-        if (w.x > 0.20 && w.x < 0.80 && w.y > 0.24 && w.y < 0.78) {
-            albedo = vec3(0.98, 0.72, 0.42);
-            emissive = max(emissive, 0.30);
+    // Detalhe procedural barato: janelas com moldura, lajes, tijolo, asfalto
+    if (vMatKind > 1.5 && vMatKind < 2.5 && abs(N.y) < 0.45) {
+        float wy = fract(vWorldPos.y * 0.34);
+        float slab = step(wy, 0.07);
+        albedo *= (1.0 - slab * 0.22);
+        if (vWorldPos.y > 4.2) {
+            vec2 w = fract(vec2(vWorldPos.x + vWorldPos.z, vWorldPos.y * 0.8) * 0.42);
+            float frame = step(w.x, 0.16) + step(0.84, w.x) + step(w.y, 0.20) + step(0.82, w.y);
+            if (w.x > 0.16 && w.x < 0.84 && w.y > 0.20 && w.y < 0.82) {
+                float mullion = step(abs(w.x - 0.5), 0.035);
+                float cell = fract((floor(vWorldPos.x + vWorldPos.z) * 7.0 + floor(vWorldPos.y) * 13.0) * 0.37);
+                vec3 glass = mix(vec3(0.30, 0.44, 0.64), vec3(0.98, 0.72, 0.42), step(0.45, cell));
+                albedo = mix(glass, albedo * 0.55, mullion);
+                emissive = max(emissive, step(0.55, cell) * 0.32);
+            } else if (frame > 0.0) {
+                albedo *= 0.82;
+            }
         }
+    } else if (vMatKind > 0.5 && vMatKind < 1.5 && N.y > 0.9) {
+        vec2 g = fract(vWorldPos.xz * 2.6);
+        float grain = step(0.86, g.x * g.y);
+        albedo *= (0.92 + grain * 0.16);
+        vec2 patch = fract(vWorldPos.xz * 0.11);
+        albedo *= (0.94 + step(0.7, patch.x) * step(0.7, patch.y) * 0.08);
+    } else if (vMatKind < 0.5 && abs(N.y) < 0.45) {
+        float brickY = fract(vWorldPos.y * 2.2);
+        float brickX = fract((vWorldPos.x + vWorldPos.z) * 1.1 + floor(vWorldPos.y * 2.2) * 0.5);
+        float mortar = step(brickY, 0.08) + step(brickX, 0.05);
+        albedo *= (1.0 - min(mortar, 1.0) * 0.10);
+    } else if (vMatKind > 5.5 && vMatKind < 6.5 && N.y > 0.9) {
+        vec2 g = fract(vWorldPos.xz * 3.1);
+        albedo *= (0.90 + step(0.82, g.x) * 0.18);
     } else if (vMatKind > 6.5 && vMatKind < 7.5) {
         vec2 t = fract(vWorldPos.xz * 0.85);
         float seam = step(0.94, t.x) + step(0.94, t.y);
@@ -97,9 +122,13 @@ void main() {
     }
 
     float hemi = N.y * 0.5 + 0.5;
-    vec3 ambient = mix(vec3(0.36, 0.27, 0.22), vec3(0.46, 0.58, 0.86), hemi) * 0.52 * albedo;
-    float diff = max(dot(N, uSunDir), 0.0);
-    vec3 lit = ambient + diff * albedo * vec3(1.05, 0.72, 0.47) + albedo * emissive;
+    vec3 ambient = mix(vec3(0.34, 0.26, 0.21), vec3(0.48, 0.60, 0.88), hemi) * 0.50 * albedo;
+    // Wrap lighting: volume suave em vez de face chapada (anti-2D)
+    float diff = clamp((dot(N, uSunDir) + 0.45) / 1.45, 0.0, 1.0);
+    diff *= diff;
+    // AO falso perto do chao e em faces viradas para baixo
+    float ao = mix(0.72, 1.0, clamp(vWorldPos.y / 2.2, 0.0, 1.0)) * mix(0.80, 1.0, hemi);
+    vec3 lit = (ambient + diff * albedo * vec3(1.08, 0.74, 0.48)) * ao + albedo * emissive;
     // Grade quente/saturada estilo Rio Rise
     float luma = dot(lit, vec3(0.299, 0.587, 0.114));
     lit = mix(vec3(luma), lit, 1.16) * vec3(1.04, 0.99, 0.94);
@@ -249,9 +278,13 @@ void main() {
             bool inWindow = (wx > 0.18 && wx < 0.82) && (wy > 0.22 && wy < 0.78) && (vWorldPos.y > 4.2);
             if (inWindow) {
                 float cellHash = fract(sin(dot(floor(vec2(vWorldPos.x + vWorldPos.z, vWorldPos.y * 0.34)), vec2(27.1, 61.7))) * 9143.2);
-                vec3 glassCol = mix(vec3(0.34, 0.48, 0.68), vec3(1.0, 0.72, 0.42), step(0.45, cellHash));
-                albedo = glassCol;
-                roughness = 0.14;
+                vec3 glassCol = mix(vec3(0.30, 0.45, 0.68), vec3(1.0, 0.72, 0.42), step(0.45, cellHash));
+                // Caixilho central + reflexo diagonal no vidro
+                float mullion = step(abs(wx - 0.5), 0.03) + step(abs(wy - 0.5), 0.025);
+                float streak = smoothstep(0.42, 0.5, wx + wy * 0.6) * smoothstep(0.78, 0.62, wx + wy * 0.6);
+                glassCol += vec3(0.35, 0.42, 0.50) * streak * (1.0 - step(0.45, cellHash));
+                albedo = mix(glassCol, albedo * 0.45, clamp(mullion, 0.0, 1.0));
+                roughness = 0.12;
                 emissiveBoost = max(emissiveBoost, step(0.55, cellHash) * 0.45);
             } else {
                 float seam = step(0.94, wy);
@@ -293,6 +326,13 @@ void main() {
     } else if (matKind == 0) {
         float stain = fract(sin(dot(floor(vec2(vWorldPos.x + vWorldPos.z, vWorldPos.y) * 1.7), vec2(23.7, 41.1))) * 17321.4);
         albedo *= (0.96 + 0.07 * stain);
+        if (abs(N.y) < 0.45) {
+            float brickY = fract(vWorldPos.y * 2.2);
+            float brickX = fract((vWorldPos.x + vWorldPos.z) * 1.1 + floor(vWorldPos.y * 2.2) * 0.5);
+            float mortar = step(brickY, 0.07) + step(brickX, 0.045);
+            albedo *= (1.0 - clamp(mortar, 0.0, 1.0) * 0.12);
+            roughness = 0.85;
+        }
     }
 
     vec3 skyAmb = vec3(0.46, 0.58, 0.86);
@@ -323,7 +363,14 @@ void main() {
     }
 
     float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.16;
-    vec3 litColor = ambient + (1.0 - shadow) * (diff * albedo * sunColor + spec * sunColor) + reflectionTerm + vec3(1.0, 0.62, 0.38) * rim;
+    // Verniz automotivo / vidro: fresnel forte mesmo sem reflexo ligado
+    float clearcoat = (matKind == 3 || matKind == 4)
+        ? pow(1.0 - max(dot(N, V), 0.0), 4.0) * 0.38
+        : 0.0;
+    float ao = mix(0.74, 1.0, clamp(vWorldPos.y / 2.4, 0.0, 1.0));
+    vec3 litColor = (ambient + (1.0 - shadow) * (diff * albedo * sunColor + spec * sunColor)) * ao
+        + reflectionTerm + vec3(1.0, 0.62, 0.38) * rim
+        + vec3(0.75, 0.82, 0.95) * clearcoat;
     litColor += albedo * emissiveBoost;
 
     float dist = length(uCameraPos - vWorldPos);

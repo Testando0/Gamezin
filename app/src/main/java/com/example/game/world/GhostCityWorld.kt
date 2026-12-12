@@ -11,6 +11,7 @@ import com.example.game.model.ShopDefinition
 import com.example.game.model.ShopItem
 import com.example.game.model.VehicleKind
 import com.example.game.model.VehicleState
+import com.example.game.model.WeaponKind
 import com.example.game.model.WorldBoxPrimitive
 
 class GhostCityWorld {
@@ -34,6 +35,7 @@ class GhostCityWorld {
     buildPropsTreesAndLamps()
     buildRedlandExpansion()
     buildRioPalmsAndUmbrellas()
+    buildGreaterRedland()
   }
 
   private fun addBox(
@@ -85,8 +87,9 @@ class GhostCityWorld {
     val sidewalk = floatArrayOf(0.56f, 0.58f, 0.62f)
     val whiteLine = floatArrayOf(0.90f, 0.91f, 0.93f)
 
-    // Base city ground asphalt slab (-95..95)
-    addBox(0f, -0.25f, 0f, 190f, 0.5f, 190f, asphalt, MaterialKind.ASPHALT_ROAD, hasCollider = false, blocksCamera = false)
+    // Base city ground slab: cidade grande (-180..180), grama ao redor do asfalto
+    addBox(0f, -0.30f, 0f, 360f, 0.5f, 360f, floatArrayOf(0.30f, 0.50f, 0.30f), MaterialKind.GRASS_FOLIAGE, hasCollider = false, blocksCamera = false)
+    addBox(0f, -0.25f, 0f, 300f, 0.5f, 300f, asphalt, MaterialKind.ASPHALT_ROAD, hasCollider = false, blocksCamera = false)
 
     // Outer sidewalk ring around the plaza road (inner edge 34.5, outer 66)
     addBox(0f, 0.04f, -50.5f, 132f, 0.10f, 32f, sidewalk, MaterialKind.PLAZA_TILE, hasCollider = false, blocksCamera = false)
@@ -684,6 +687,166 @@ class GhostCityWorld {
     }
   }
 
+
+  /**
+   * Grande Redland (1.4.0): cidade ~3x maior. Terceiro anel (Rodovia do
+   * Contorno, raio 105), avenidas cruzadas, bairros novos nos 4 cantos com
+   * predios e casas detalhados (telhado, caixa d'agua, ar-condicionado),
+   * lago com praia a leste e a Loja de Armas Redland no sudeste.
+   */
+  private fun buildGreaterRedland() {
+    val asphalt = floatArrayOf(0.18f, 0.20f, 0.23f)
+    val sidewalk = floatArrayOf(0.56f, 0.58f, 0.62f)
+    val whiteLine = floatArrayOf(0.90f, 0.91f, 0.93f)
+    val yellowLine = floatArrayOf(0.95f, 0.78f, 0.20f)
+    val darkRoof = floatArrayOf(0.16f, 0.17f, 0.21f)
+    val palette = listOf(
+      floatArrayOf(0.84f, 0.55f, 0.42f), floatArrayOf(0.86f, 0.75f, 0.52f),
+      floatArrayOf(0.56f, 0.68f, 0.79f), floatArrayOf(0.88f, 0.84f, 0.76f),
+      floatArrayOf(0.72f, 0.60f, 0.72f), floatArrayOf(0.55f, 0.72f, 0.62f),
+    )
+
+    fun roadH(z: Float, width: Float = 8f) {
+      addBox(0f, 0.02f, z, 296f, 0.03f, width, asphalt, MaterialKind.ASPHALT_ROAD, hasCollider = false, blocksCamera = false)
+      addBox(0f, 0.045f, z - width / 2f - 1.1f, 296f, 0.06f, 2.2f, sidewalk, MaterialKind.PLAZA_TILE, hasCollider = false, blocksCamera = false)
+      addBox(0f, 0.045f, z + width / 2f + 1.1f, 296f, 0.06f, 2.2f, sidewalk, MaterialKind.PLAZA_TILE, hasCollider = false, blocksCamera = false)
+      var x = -140f
+      while (x <= 140f) {
+        addBox(x, 0.045f, z, 3.2f, 0.02f, 0.28f, yellowLine, MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
+        x += 9f
+      }
+    }
+    fun roadV(x: Float, width: Float = 8f) {
+      addBox(x, 0.02f, 0f, width, 0.03f, 296f, asphalt, MaterialKind.ASPHALT_ROAD, hasCollider = false, blocksCamera = false)
+      addBox(x - width / 2f - 1.1f, 0.045f, 0f, 2.2f, 0.06f, 296f, sidewalk, MaterialKind.PLAZA_TILE, hasCollider = false, blocksCamera = false)
+      addBox(x + width / 2f + 1.1f, 0.045f, 0f, 2.2f, 0.06f, 296f, sidewalk, MaterialKind.PLAZA_TILE, hasCollider = false, blocksCamera = false)
+      var z = -140f
+      while (z <= 140f) {
+        addBox(x, 0.045f, z, 0.28f, 0.02f, 3.2f, yellowLine, MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
+        z += 9f
+      }
+    }
+
+    // Rodovia do Contorno (anel externo) + avenidas dos bairros novos
+    roadH(-105f, 10f); roadH(105f, 10f); roadV(-105f, 10f); roadV(105f, 10f)
+    roadH(-80f); roadH(80f); roadV(-80f); roadV(80f)
+
+    fun tower(cx: Float, cz: Float, w: Float, d: Float, h: Float, color: FloatArray, seed: Int) {
+      addBox(cx, h / 2f, cz, w, h, d, color, MaterialKind.BUILDING_WINDOWS)
+      // Platibanda + telhado + caixa d'agua + ar-condicionado + antena
+      addBox(cx, h + 0.35f, cz, w + 0.5f, 0.7f, d + 0.5f, darkRoof, MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
+      addBox(cx - w * 0.28f, h + 1.15f, cz - d * 0.25f, 1.8f, 1.1f, 1.8f, floatArrayOf(0.25f, 0.45f, 0.70f), MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
+      addBox(cx + w * 0.30f, h + 0.95f, cz + d * 0.22f, 1.3f, 0.55f, 0.9f, floatArrayOf(0.78f, 0.80f, 0.84f), MaterialKind.CAR_METALLIC, hasCollider = false, blocksCamera = false)
+      if (seed % 3 == 0) {
+        addBox(cx + w * 0.1f, h + 2.6f, cz, 0.14f, 3.6f, 0.14f, darkRoof, MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
+        addBox(cx + w * 0.1f, h + 4.5f, cz, 0.32f, 0.32f, 0.32f, floatArrayOf(1f, 0.2f, 0.25f), MaterialKind.EMISSIVE_NEON, emissive = 0.9f, hasCollider = false, blocksCamera = false)
+      }
+      // Marquee / toldo comercial no terreo
+      addBox(cx, 3.1f, cz + d / 2f + 0.8f, w * 0.8f, 0.28f, 1.7f, darkRoof, MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
+      addBox(cx, 3.35f, cz + d / 2f + 1.62f, w * 0.55f, 0.18f, 0.08f, palette[(seed + 2) % palette.size], MaterialKind.EMISSIVE_NEON, emissive = 0.75f, hasCollider = false, blocksCamera = false)
+    }
+
+    fun house(cx: Float, cz: Float, color: FloatArray, seed: Int) {
+      addBox(cx, 1.9f, cz, 8f, 3.8f, 7f, color, MaterialKind.MATTE_PLASTER)
+      // Telhado em duas aguas (caixas inclinadas via yaw nao; usa degraus)
+      addBox(cx, 4.15f, cz, 8.8f, 0.5f, 7.8f, floatArrayOf(0.62f, 0.28f, 0.20f), MaterialKind.WOOD_BARK, hasCollider = false, blocksCamera = false)
+      addBox(cx, 4.65f, cz, 7.2f, 0.5f, 6.2f, floatArrayOf(0.68f, 0.32f, 0.23f), MaterialKind.WOOD_BARK, hasCollider = false, blocksCamera = false)
+      addBox(cx, 5.1f, cz, 5.2f, 0.45f, 4.2f, floatArrayOf(0.62f, 0.28f, 0.20f), MaterialKind.WOOD_BARK, hasCollider = false, blocksCamera = false)
+      // Porta e janelas acesas
+      addBox(cx - 1.8f, 1.1f, cz + 3.55f, 1.1f, 2.2f, 0.14f, floatArrayOf(0.30f, 0.18f, 0.12f), MaterialKind.WOOD_BARK, hasCollider = false, blocksCamera = false)
+      addBox(cx + 1.7f, 1.9f, cz + 3.55f, 1.6f, 1.2f, 0.14f, floatArrayOf(1.0f, 0.78f, 0.45f), MaterialKind.EMISSIVE_NEON, emissive = 0.55f, hasCollider = false, blocksCamera = false)
+      addBox(cx + 0.2f, 1.9f, cz + 3.55f, 1.1f, 1.2f, 0.14f, floatArrayOf(0.55f, 0.75f, 0.90f), MaterialKind.GLASS_STOREFRONT, hasCollider = false, blocksCamera = false)
+      if (seed % 2 == 0) {
+        addBox(cx + 4.6f, 0.5f, cz + 2f, 0.9f, 1.0f, 3.6f, floatArrayOf(0.72f, 0.70f, 0.68f), MaterialKind.PLAZA_TILE, hasCollider = false, blocksCamera = false)
+      }
+    }
+
+    // Bairros novos: grade de quarteiroes fora das avenidas (80/105) e do centro
+    var seed = 0
+    val blockCenters = listOf(-128f, -92f, 92f, 128f)
+    for (bx in blockCenters) {
+      for (bz in blockCenters) {
+        seed++
+        if (seed % 3 == 0) {
+          house(bx - 5f, bz - 4f, palette[seed % palette.size], seed)
+          house(bx + 6f, bz + 5f, palette[(seed + 3) % palette.size], seed + 1)
+        } else {
+          tower(bx, bz, 15f + (seed % 3) * 2f, 14f, 18f + (seed * 7 % 22), palette[seed % palette.size], seed)
+        }
+      }
+    }
+    // Fileiras ao longo das avenidas de 80 (norte/sul/leste/oeste)
+    for (p in listOf(-64f, -40f, 40f, 64f)) {
+      seed++; tower(p, -92f, 14f, 13f, 16f + (seed * 5 % 18), palette[seed % palette.size], seed)
+      if (p != 64f) { // sul: espaco da Loja de Armas
+        seed++; tower(p, 92f, 14f, 13f, 16f + (seed * 5 % 18), palette[seed % palette.size], seed)
+      }
+      seed++; tower(-92f, p, 13f, 14f, 16f + (seed * 5 % 18), palette[seed % palette.size], seed)
+      if (p != 40f) { // leste: espaco do lago
+        seed++; tower(92f, p, 13f, 14f, 16f + (seed * 5 % 18), palette[seed % palette.size], seed)
+      }
+    }
+    for (p in listOf(-52f, 52f)) {
+      seed++; house(p, -128f, palette[seed % palette.size], seed)
+      seed++; house(-128f, p, palette[seed % palette.size], seed)
+      seed++; house(p, 128f, palette[seed % palette.size], seed)
+    }
+
+    // --- LAGO REDLAND (leste): agua, areia e deck ---
+    addBox(122f, 0.06f, 34f, 34f, 0.10f, 26f, floatArrayOf(0.92f, 0.82f, 0.62f), MaterialKind.PLAZA_TILE, hasCollider = false, blocksCamera = false)
+    addBox(122f, 0.12f, 34f, 29f, 0.10f, 21f, floatArrayOf(0.16f, 0.52f, 0.78f), MaterialKind.GLASS_STOREFRONT, emissive = 0.18f, hasCollider = false, blocksCamera = false)
+    addBox(108f, 0.35f, 34f, 7f, 0.25f, 2.2f, floatArrayOf(0.48f, 0.32f, 0.20f), MaterialKind.WOOD_BARK, hasCollider = false, blocksCamera = false)
+
+    // Arvores e postes dos bairros novos
+    val newTrees = ArrayList<Vec3>()
+    for (p in listOf(-92f, -64f, 64f, 92f)) {
+      newTrees += Vec3(p, 0f, -74f); newTrees += Vec3(p, 0f, 74f)
+      newTrees += Vec3(-74f, 0f, p); newTrees += Vec3(74f, 0f, p)
+    }
+    newTrees += listOf(Vec3(112f, 0f, 18f), Vec3(132f, 0f, 50f), Vec3(-122f, 0f, -122f), Vec3(122f, 0f, -122f))
+    treePositions += newTrees
+    for (t in newTrees) {
+      solidColliders.add(AABB(t.x - 0.60f, 0f, t.z - 0.60f, t.x + 0.60f, 4f, t.z + 0.60f))
+    }
+    lampPositions += listOf(
+      Vec3(-80f, 0f, -80f), Vec3(80f, 0f, -80f), Vec3(-80f, 0f, 80f), Vec3(80f, 0f, 80f),
+      Vec3(-105f, 0f, 0f), Vec3(105f, 0f, 0f), Vec3(0f, 0f, -105f), Vec3(0f, 0f, 105f),
+      Vec3(-92f, 0f, -92f), Vec3(92f, 0f, 92f),
+    )
+
+    // --- LOJA DE ARMAS REDLAND (sudeste, porta para o sul em z=98) ---
+    buildAccessibleShopNorthFacing(
+      centerX = 64f,
+      frontZ = 98f,
+      towerColor = floatArrayOf(0.30f, 0.32f, 0.38f),
+      towerHeight = 12f,
+      accentColor = floatArrayOf(1.0f, 0.25f, 0.30f),
+      floorColor = floatArrayOf(0.42f, 0.42f, 0.46f),
+      wallColor = floatArrayOf(0.62f, 0.60f, 0.58f),
+      counterColor = floatArrayOf(0.20f, 0.20f, 0.24f),
+      glassColor = floatArrayOf(0.45f, 0.62f, 0.78f),
+      awningColor = floatArrayOf(0.10f, 0.10f, 0.13f),
+    )
+    shops += ShopDefinition(
+      id = "shop_armas",
+      name = "Loja de Armas Redland",
+      subtitle = "Armas & Munição • Zona Sul",
+      category = ShopCategory.WEAPONS,
+      clerkName = "Sargento Braga (Vendedor)",
+      clerkGreeting = "Fala, parceiro. Pistola, submetralhadora, escopeta ou fuzil? Munição também tem.",
+      doorPosition = Vec3(64f, 0f, 98f),
+      clerkPosition = Vec3(64f, 0f, 90.5f),
+      interiorBounds = AABB(58.8f, 0f, 89f, 69.2f, 4f, 97.8f),
+      items = listOf(
+        ShopItem("arma_pistola", "Pistola Red9", "Pistola 9mm confiável. Vem com 60 balas.", 250, 0f, weapon = WeaponKind.PISTOL, ammoPack = 60),
+        ShopItem("arma_smg", "Submetralhadora Raptor", "Rajada rápida, perfeita de perto. Vem com 120 balas.", 600, 0f, weapon = WeaponKind.SMG, ammoPack = 120),
+        ShopItem("arma_escopeta", "Escopeta Brejo-12", "6 projéteis por tiro, dano brutal de perto. Vem com 36 cartuchos.", 750, 0f, weapon = WeaponKind.SHOTGUN, ammoPack = 36),
+        ShopItem("arma_fuzil", "Fuzil Redland AR", "Alcance e dano altos. Vem com 90 balas.", 950, 0f, weapon = WeaponKind.RIFLE, ammoPack = 90),
+        ShopItem("municao_caixa", "Caixa de Munição", "+60 balas para a arma equipada.", 60, 0f, ammoPack = 60),
+      ),
+    )
+  }
+
   fun createInitialVehicles(): List<VehicleState> {
     val ringWaypointsCW = listOf(
       Vec3(-27.5f, 0f, -27.5f),
@@ -775,6 +938,52 @@ class GhostCityWorld {
         ),
         currentWaypointIdx = 1,
       ),
+      // Trafego na Rodovia do Contorno (anel externo, raio 105)
+      VehicleState(
+        id = "traffic_4",
+        displayName = "Sedan do Contorno",
+        kind = VehicleKind.CITY_SEDAN,
+        colorRgb = floatArrayOf(0.86f, 0.55f, 0.42f),
+        position = Vec3(-105f, 0f, -40f),
+        yawDeg = 0f,
+        isTraffic = true,
+        routeWaypoints = listOf(
+          Vec3(-105f, 0f, -105f), Vec3(105f, 0f, -105f),
+          Vec3(105f, 0f, 105f), Vec3(-105f, 0f, 105f),
+        ),
+        currentWaypointIdx = 1,
+      ),
+      VehicleState(
+        id = "traffic_5",
+        displayName = "Taxi do Contorno",
+        kind = VehicleKind.TAXI_SEDAN,
+        colorRgb = floatArrayOf(0.94f, 0.76f, 0.20f),
+        position = Vec3(80f, 0f, 40f),
+        yawDeg = 180f,
+        isTraffic = true,
+        routeWaypoints = listOf(
+          Vec3(80f, 0f, -80f), Vec3(-80f, 0f, -80f),
+          Vec3(-80f, 0f, 80f), Vec3(80f, 0f, 80f),
+        ),
+        currentWaypointIdx = 1,
+      ),
+      // Estacionados nos bairros novos
+      VehicleState(
+        id = "car_lago",
+        displayName = "Redland Sport Lago",
+        kind = VehicleKind.SPORT_COUPE,
+        colorRgb = floatArrayOf(0.16f, 0.38f, 0.86f),
+        position = Vec3(104f, 0f, 24f),
+        yawDeg = 90f,
+      ),
+      VehicleState(
+        id = "car_norte",
+        displayName = "Sedan Zona Norte",
+        kind = VehicleKind.CITY_SEDAN,
+        colorRgb = floatArrayOf(0.55f, 0.72f, 0.62f),
+        position = Vec3(-40f, 0f, -76f),
+        yawDeg = 90f,
+      ),
     )
   }
 
@@ -791,6 +1000,7 @@ class GhostCityWorld {
         ShopCategory.RESTAURANT -> floatArrayOf(0.88f, 0.42f, 0.22f)
         ShopCategory.MARKET -> floatArrayOf(0.18f, 0.62f, 0.46f)
         ShopCategory.DRINKS -> floatArrayOf(0.68f, 0.24f, 0.72f)
+        ShopCategory.WEAPONS -> floatArrayOf(0.16f, 0.20f, 0.16f)
       }
       list += NpcState(
         id = "clerk_${shop.id}",

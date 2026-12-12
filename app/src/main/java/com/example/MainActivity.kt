@@ -100,6 +100,7 @@ class MainActivity : ComponentActivity() {
             onToggleCrouch = gameViewModel.simulation::toggleCrouch,
             onToggleProne = gameViewModel.simulation::toggleProne,
             onContextualAction = gameViewModel.simulation::triggerContextualAction,
+            onShoot = gameViewModel.simulation::shootWeapon,
             onVehicleInput = gameViewModel.simulation::setVehicleControls,
             onHorn = gameViewModel.simulation::triggerHorn,
             onOpenInventory = { gameViewModel.openModal(ActiveModal.INVENTORY) },

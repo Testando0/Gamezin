@@ -164,7 +164,12 @@ fun ShopModal(
                   Text(item.name, color = HudTextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                   Text(item.description, color = HudTextSecondary, fontSize = 11.sp)
                   Text(
-                    text = "+${item.hungerRestore.toInt()}% Fome" + if (item.healthRestore > 0f) " • +${item.healthRestore.toInt()} Vida" else "",
+                    text = when {
+                      item.weapon != com.example.game.model.WeaponKind.NONE ->
+                        "Dano ${item.weapon.damage.toInt()} • Alcance ${item.weapon.rangeM.toInt()}m • +${item.ammoPack} balas"
+                      item.ammoPack > 0 -> "+${item.ammoPack} balas"
+                      else -> "+${item.hungerRestore.toInt()}% Fome" + if (item.healthRestore > 0f) " • +${item.healthRestore.toInt()} Vida" else ""
+                    },
                     color = RedgovEmerald,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -178,7 +183,10 @@ fun ShopModal(
                     colors = ButtonDefaults.buttonColors(containerColor = RedgovPink),
                     modifier = Modifier.height(36.dp).testTag("buy_eat_${item.id}"),
                   ) {
-                    Text("Comer R$ ${item.price}", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                      if (item.weapon != com.example.game.model.WeaponKind.NONE || item.ammoPack > 0) "Comprar R$ ${item.price}" else "Comer R$ ${item.price}",
+                      fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                    )
                   }
                   OutlinedButton(
                     onClick = { onBuy(item, false) },

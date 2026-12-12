@@ -24,6 +24,7 @@ import com.example.game.model.ShopDefinition
 import com.example.game.model.TracerEffect
 import com.example.game.model.ShopItem
 import com.example.game.model.VehicleState
+import com.example.game.model.WeaponKind
 import com.example.game.multiplayer.ChatMessage
 import com.example.game.multiplayer.GhostCityWebSocketClient
 import com.example.game.multiplayer.MultiplayerStatus
@@ -106,6 +107,7 @@ class GameSimulation(
   private var roomCode: String? = null
   private val netExecutor = Executors.newSingleThreadExecutor()
 
+  private var lastSkidTime = -10f
   private var stateSendAccum = 0f
   private var heartbeatAccum = 0f
   private var pingAccum = 0f
@@ -490,6 +492,143 @@ class GameSimulation(
     hornQueued = true
   }
 
+  /**
+   * Jogador atira com a arma comprada. Mira assistida: alvo e o NPC
+   * (menos atendentes) mais perto dentro do alcance e do cone da camera.
+   * A Sexta Feira desvia de parte dos tiros e revida em quem atira nela.
+   */
+  fun shootWeapon() {
+    synchronized(stateLock) {
+      if (player.vehicleId != null || player.benchId != null) return
+      val weapon = player.weapon
+      if (weapon == WeaponKind.NONE) {
+        showToast("Sem arma! Compre na Loja de Armas Redland (Zona Sul).")
+        return
+      }
+      if (player.shootTimer > 0f) return
+      if (player.ammo <= 0) {
+        sfx.playDryFire()
+        showToast("Sem municao! Compre caixa de municao na Loja de Armas.")
+        player = player.copy(shootTimer = 0.3f)
+        return
+      }
+      player = player.copy(ammo = player.ammo - 1, shootTimer = weapon.fireIntervalSec)
+      sfx.playGunshot(weapon)
+
+      // Direcao da camera (para onde o jogador esta olhando)
+      val camRad = cameraYawDeg * (PI.toFloat() / 180f)
+      val aimX = -sin(camRad)
+      val aimZ = -cos(camRad)
+
+      var bestIdx = -1
+      var bestScore = Float.MAX_VALUE
+      for (i in npcs.indices) {
+        val npc = npcs[i]
+        if (npc.role == NpcRole.CLERK || npc.mood == NpcMood.RAGDOLL) continue
+        val dx = npc.position.x - player.position.x
+        val dz = npc.position.z - player.position.z
+        val dist = sqrt(dx * dx + dz * dz)
+        if (dist > weapon.rangeM || dist < 0.5f) continue
+        val dot = (dx * aimX + dz * aimZ) / dist
+        if (dot < 0.55f) continue // cone de mira ~56 graus
+        val score = dist - dot * 8f - if (npc.role == NpcRole.HOSTILE) 4f else 0f
+        if (score < bestScore) {
+          bestScore = score
+          bestIdx = i
+        }
+      }
+
+      val from = Vec3(
+        player.position.x + aimX * 0.55f,
+        player.position.y + 1.38f,
+        player.position.z + aimZ * 0.55f,
+      )
+      if (bestIdx < 0) {
+        tracers.add(
+          TracerEffect(
+            from = from,
+            to = Vec3(
+              player.position.x + aimX * weapon.rangeM,
+              player.position.y + 1.25f,
+              player.position.z + aimZ * weapon.rangeM,
+            ),
+            timer = 0.10f,
+          )
+        )
+        scareNpcsAround(player.position, 18f)
+        return
+      }
+
+      val target = npcs[bestIdx]
+      val dist = target.position.xzDistanceTo(player.position)
+      // Sexta Feira esperta: chance de desviar cresce com a distancia
+      val dodgeChance = if (target.role == NpcRole.HOSTILE) {
+        (0.22f + dist / weapon.rangeM * 0.38f).coerceAtMost(0.62f)
+      } else {
+        0.05f
+      }
+      val dodged = kotlin.random.Random.nextFloat() < dodgeChance && target.dodgeCooldown <= 0f
+      val hitPos = if (dodged) {
+        Vec3(target.position.x + target.dodgeDirX * 1.6f, target.position.y + 1.1f, target.position.z + target.dodgeDirZ * 1.6f)
+      } else {
+        Vec3(target.position.x, target.position.y + 1.15f, target.position.z)
+      }
+      tracers.add(TracerEffect(from = from, to = hitPos, timer = 0.12f))
+      scareNpcsAround(player.position, 18f)
+
+      if (dodged) {
+        // Ela pula para o lado e ja revida: agora voce e o alvo dela
+        val side = if (kotlin.random.Random.nextBoolean()) 1f else -1f
+        val perpX = -aimZ * side
+        val perpZ = aimX * side
+        npcs[bestIdx] = target.copy(
+          dodgeTimer = 0.42f,
+          dodgeCooldown = 1.1f,
+          dodgeDirX = perpX,
+          dodgeDirZ = perpZ,
+          aggroTimer = if (target.role == NpcRole.HOSTILE) 25f else target.aggroTimer,
+          sinceHitTimer = 0f,
+          strafeDir = side,
+        )
+        if (target.role == NpcRole.HOSTILE) showToast("Sexta Feira desviou do tiro!")
+        return
+      }
+
+      val falloff = (1f - (dist / weapon.rangeM) * 0.35f).coerceAtLeast(0.55f)
+      val damage = weapon.damage * weapon.pellets * falloff
+      val newHealth = target.health - damage
+      val dirX = (target.position.x - player.position.x) / dist.coerceAtLeast(0.1f)
+      val dirZ = (target.position.z - player.position.z) / dist.coerceAtLeast(0.1f)
+      npcs[bestIdx] = if (newHealth <= 0f) {
+        showToast("Voce derrubou ${target.name}!")
+        target.copy(
+          health = 0f,
+          mood = NpcMood.RAGDOLL,
+          ragdollTimer = 5f,
+          velocity = Vec3(dirX * 4.5f, 3.5f, dirZ * 4.5f),
+          ragdollSpinX = 30f,
+          ragdollSpinZ = 40f,
+          aggroTimer = 0f,
+          sinceHitTimer = 0f,
+        )
+      } else {
+        if (target.role == NpcRole.HOSTILE) showToast("Acertou a Sexta Feira! Ela vai revidar...")
+        target.copy(
+          health = newHealth,
+          mood = if (target.role == NpcRole.HOSTILE) target.mood else NpcMood.SCARED,
+          scareTimer = 2.2f,
+          velocity = Vec3(dirX * 3.5f, 1.2f, dirZ * 3.5f),
+          aggroTimer = if (target.role == NpcRole.HOSTILE) 25f else target.aggroTimer,
+          sinceHitTimer = 0f,
+          dodgeTimer = if (target.role == NpcRole.HOSTILE) 0.35f else target.dodgeTimer,
+          dodgeDirX = -dirZ,
+          dodgeDirZ = dirX,
+        )
+      }
+    }
+    pushHudNow()
+  }
+
   fun orbitCamera(deltaX: Float, deltaY: Float) {
     synchronized(stateLock) {
       cameraYawDeg = wrapAngleDeg(cameraYawDeg - deltaX * 0.24f)
@@ -543,6 +682,19 @@ class GameSimulation(
       player = player.copy(cash = player.cash - item.price)
       sfx.playCashPurchase()
 
+      if (item.weapon != WeaponKind.NONE) {
+        player = player.copy(weapon = item.weapon, ammo = player.ammo + item.ammoPack)
+        showToast("${item.name} equipada! (${player.ammo} balas) Toque em ATIRAR.")
+        pushHudNow()
+        return
+      }
+      if (item.ammoPack > 0) {
+        player = player.copy(ammo = player.ammo + item.ammoPack)
+        showToast("+${item.ammoPack} balas (total ${player.ammo})")
+        pushHudNow()
+        return
+      }
+
       if (consumeImmediately) {
         applyConsumptionLocked(item)
         showToast("Consumiu ${item.name}! (+${item.hungerRestore.toInt()}% Fome)")
@@ -565,6 +717,11 @@ class GameSimulation(
       val idx = inventory.indexOfFirst { it.item.id == itemId }
       if (idx < 0) return
       val entry = inventory[idx]
+      if (entry.item.weapon != WeaponKind.NONE) {
+        player = player.copy(weapon = entry.item.weapon, ammo = player.ammo + entry.item.ammoPack)
+        showToast("${entry.item.name} equipada!")
+        return
+      }
       applyConsumptionLocked(entry.item)
       if (entry.quantity <= 1) {
         inventory.removeAt(idx)
@@ -597,6 +754,9 @@ class GameSimulation(
           if (toastTimer <= 0f) toastText = null
         }
 
+        if (player.shootTimer > 0f) {
+          player = player.copy(shootTimer = max(0f, player.shootTimer - dt))
+        }
         updatePlayer(dt)
         updateVehicles(dt)
         updateNpcs(dt)
@@ -793,9 +953,9 @@ class GameSimulation(
       grounded = true
     }
 
-    // World bounds clamp (-58..58)
-    nextX = clamp(nextX, -58f, 58f)
-    nextZ = clamp(nextZ, -58f, 58f)
+    // Limites da Grande Redland (-148..148)
+    nextX = clamp(nextX, -148f, 148f)
+    nextZ = clamp(nextZ, -148f, 148f)
 
     // Smooth circle-vs-AABB collision against buildings, shop counters, trees, and monument
     val charHeight = if (player.isProne) 0.55f else if (player.isCrouching) 1.25f else 1.75f
@@ -884,16 +1044,28 @@ class GameSimulation(
         val fwdX = sin(rad)
         val fwdZ = cos(rad)
 
-        var nextX = clamp(v.position.x + fwdX * speed * dt, -56f, 56f)
-        var nextZ = clamp(v.position.z + fwdZ * speed * dt, -56f, 56f)
+        var nextX = clamp(v.position.x + fwdX * speed * dt, -148f, 148f)
+        var nextZ = clamp(v.position.z + fwdZ * speed * dt, -148f, 148f)
 
         // Building / monument collision bounce
+        val speedBeforeHit = speed
+        var crashed = false
         for (box in world.solidColliders) {
           val resolved = box.resolveCircleXZ(nextX, nextZ, 1.55f, 0f, 1.6f)
           if (resolved != null) {
             nextX = resolved.x
             nextZ = resolved.y
+            if (abs(speedBeforeHit) > 6f) crashed = true
             speed *= -0.32f
+          }
+        }
+        if (crashed) sfx.playCrash()
+        // Motor continuo + pneu cantando
+        sfx.updateEngine(abs(speed) * 3.6f, gasHeld)
+        if ((handbrakeHeld && abs(speed) > 7f) || (abs(steerAngle) > 24f && abs(speed) > 16f)) {
+          if (elapsedTime - lastSkidTime > 0.7f) {
+            lastSkidTime = elapsedTime
+            sfx.playTireSkid()
           }
         }
 
@@ -997,16 +1169,46 @@ class GameSimulation(
         continue
       }
 
-      if (npc.role == NpcRole.HOSTILE && npc.mood != NpcMood.RAGDOLL) {
-        npcs[i] = updateHostileNpc(i, npc, dt)
-        continue
-      }
+      // Timers da IA defensiva + regeneracao da Sexta Feira fora de combate
+      npc = npc.copy(
+        dodgeCooldown = max(0f, npc.dodgeCooldown - dt),
+        aggroTimer = max(0f, npc.aggroTimer - dt),
+        sinceHitTimer = npc.sinceHitTimer + dt,
+        health = if (npc.role == NpcRole.HOSTILE && npc.mood != NpcMood.RAGDOLL && npc.sinceHitTimer > 8f) {
+          (npc.health + 5f * dt).coerceAtMost(100f)
+        } else {
+          npc.health
+        },
+      )
 
-      // Check high-speed vehicle collision -> Atropelamento / Ragdoll!
+      // Atropelamento vale para TODOS, inclusive a Sexta Feira.
+      // Mas ela e esperta: ve o carro vindo e pula para o lado (com cooldown).
       if (npc.mood != NpcMood.RAGDOLL) {
         for (v in vehicles) {
           val vSpeed = abs(v.speed)
-          if (vSpeed > 4.8f && npc.position.xzDistanceTo(v.position) < 2.15f) {
+          val distCar = npc.position.xzDistanceTo(v.position)
+          if (npc.role == NpcRole.HOSTILE && vSpeed > 6f && distCar in 2.6f..13f && npc.dodgeCooldown <= 0f) {
+            val vRad = v.yawDeg * (PI.toFloat() / 180f)
+            val carDirX = sin(vRad) * if (v.speed < 0f) -1f else 1f
+            val carDirZ = cos(vRad) * if (v.speed < 0f) -1f else 1f
+            val toNpcX = (npc.position.x - v.position.x) / distCar.coerceAtLeast(0.1f)
+            val toNpcZ = (npc.position.z - v.position.z) / distCar.coerceAtLeast(0.1f)
+            val headingDot = carDirX * toNpcX + carDirZ * toNpcZ
+            if (headingDot > 0.82f) {
+              val side = if ((carDirX * toNpcZ - carDirZ * toNpcX) >= 0f) 1f else -1f
+              npc = npc.copy(
+                dodgeTimer = 0.45f,
+                dodgeCooldown = 1.4f,
+                dodgeDirX = -carDirZ * side,
+                dodgeDirZ = carDirX * side,
+                aggroTimer = if (v.isOccupiedByPlayer) 25f else npc.aggroTimer,
+                sinceHitTimer = 0f,
+              )
+              if (v.isOccupiedByPlayer) showToast("Sexta Feira pulou para fora do caminho do carro!")
+              break
+            }
+          }
+          if (vSpeed > 3.2f && distCar < 2.3f) {
             val vRad = v.yawDeg * (PI.toFloat() / 180f)
             val impactDirX = sin(vRad) + (npc.position.x - v.position.x) * 0.4f
             val impactDirZ = cos(vRad) + (npc.position.z - v.position.z) * 0.4f
@@ -1016,18 +1218,31 @@ class GameSimulation(
             npc = npc.copy(
               mood = NpcMood.RAGDOLL,
               ragdollTimer = 4.5f,
-              health = max(0f, npc.health - (vSpeed * 3.2f)),
+              health = max(0f, npc.health - (vSpeed * 3.4f)),
               velocity = Vec3((impactDirX / norm) * launchSpeed, clamp(vSpeed * 0.42f, 3.2f, 7.5f), (impactDirZ / norm) * launchSpeed),
               ragdollSpinX = 25f,
               ragdollSpinZ = 35f,
+              aggroTimer = if (v.isOccupiedByPlayer && npc.role == NpcRole.HOSTILE) 25f else npc.aggroTimer,
+              sinceHitTimer = 0f,
             )
             sfx.playImpactHit()
             if (v.isOccupiedByPlayer) {
-              showToast("Atropelamento! (${(vSpeed * 3.6f).toInt()} km/h)")
+              showToast(
+                if (npc.role == NpcRole.HOSTILE) {
+                  "Voce atropelou a Sexta Feira! (${(vSpeed * 3.6f).toInt()} km/h)"
+                } else {
+                  "Atropelamento! (${(vSpeed * 3.6f).toInt()} km/h)"
+                }
+              )
             }
             break
           }
         }
+      }
+
+      if (npc.role == NpcRole.HOSTILE && npc.mood != NpcMood.RAGDOLL) {
+        npcs[i] = updateHostileNpc(i, npc, dt)
+        continue
       }
 
       when (npc.mood) {
@@ -1051,8 +1266,8 @@ class GameSimulation(
               vz *= 0.82f
             }
           }
-          nx = clamp(nx, -54f, 54f)
-          nz = clamp(nz, -54f, 54f)
+          nx = clamp(nx, -148f, 148f)
+          nz = clamp(nz, -148f, 148f)
 
           val remaining = npc.ragdollTimer - dt
           npc = if (remaining <= 0f) {
@@ -1078,9 +1293,9 @@ class GameSimulation(
 
         NpcMood.SCARED -> {
           val nextVy = npc.velocity.y - 18f * dt
-          var nx = clamp(npc.position.x + npc.velocity.x * dt, -52f, 52f)
+          var nx = clamp(npc.position.x + npc.velocity.x * dt, -148f, 148f)
           var ny = npc.position.y + nextVy * dt
-          var nz = clamp(npc.position.z + npc.velocity.z * dt, -52f, 52f)
+          var nz = clamp(npc.position.z + npc.velocity.z * dt, -148f, 148f)
           val ground = getGroundHeight(nx, nz)
           val vy = if (ny <= ground) { ny = ground; 0f } else nextVy
           for (box in world.solidColliders) {
@@ -1145,10 +1360,49 @@ class GameSimulation(
     tracers.addAll(alive)
   }
 
+  /** Segmento (x1,z1)-(x2,z2) cruza algum colisor alto? (linha de visao) */
+  private fun lineOfSightBlocked(x1: Float, z1: Float, x2: Float, z2: Float): Boolean {
+    val dx = x2 - x1
+    val dz = z2 - z1
+    for (box in world.solidColliders) {
+      if (box.maxY < 1.4f) continue
+      var tMin = 0f
+      var tMax = 1f
+      var ok = true
+      if (abs(dx) < 1e-5f) {
+        if (x1 < box.minX || x1 > box.maxX) ok = false
+      } else {
+        var t1 = (box.minX - x1) / dx
+        var t2 = (box.maxX - x1) / dx
+        if (t1 > t2) { val tmp = t1; t1 = t2; t2 = tmp }
+        tMin = max(tMin, t1); tMax = minOf(tMax, t2)
+        if (tMin > tMax) ok = false
+      }
+      if (!ok) continue
+      if (abs(dz) < 1e-5f) {
+        if (z1 < box.minZ || z1 > box.maxZ) continue
+      } else {
+        var t1 = (box.minZ - z1) / dz
+        var t2 = (box.maxZ - z1) / dz
+        if (t1 > t2) { val tmp = t1; t1 = t2; t2 = tmp }
+        tMin = max(tMin, t1); tMax = minOf(tMax, t2)
+        if (tMin > tMax) continue
+      }
+      // Ignora o colisor onde ela mesma esta encostada
+      if (tMin > 0.04f && tMin < 0.96f) return true
+    }
+    return false
+  }
+
   /**
-   * Sexta Feira: revoltada e armada. Persegue e atira nos outros NPCs
-   * nomeados e em jogadores, MENOS em quem se chama Redzin. Atendentes
-   * das lojas sao poupados para as lojas continuarem funcionando.
+   * Sexta Feira: revoltada, armada e ESPERTA.
+   * - Persegue e atira nos outros NPCs e jogadores, MENOS no Redzin...
+   * - ...a menos que o Redzin atire nela ou tente atropelar: ai ela revida
+   *   (aggro), mesmo com ele dentro do carro.
+   * - Desvia de tiros e de carros, faz strafe/ziguezague, recua quando o
+   *   jogador armado chega perto e procura cobertura atras de predios
+   *   quando esta machucada, atirando de la.
+   * Atendentes das lojas sao poupados.
    */
   private fun updateHostileNpc(index: Int, npc: NpcState, dt: Float): NpcState {
     var targetPos: Vec3? = null
@@ -1156,35 +1410,42 @@ class GameSimulation(
     var targetIsLocalPlayer = false
     var bestDist = Float.MAX_VALUE
 
-    for (j in npcs.indices) {
-      if (j == index) continue
-      val other = npcs[j]
-      if (other.role != NpcRole.PEDESTRIAN || other.mood == NpcMood.RAGDOLL) continue
-      val d = npc.position.xzDistanceTo(other.position)
-      if (d < bestDist) {
-        bestDist = d
-        targetPos = other.position
-        targetNpcIndex = j
-        targetIsLocalPlayer = false
+    val aggroOnPlayer = npc.aggroTimer > 0f
+    if (aggroOnPlayer) {
+      targetPos = player.position
+      targetIsLocalPlayer = true
+      bestDist = npc.position.xzDistanceTo(player.position)
+    } else {
+      for (j in npcs.indices) {
+        if (j == index) continue
+        val other = npcs[j]
+        if (other.role != NpcRole.PEDESTRIAN || other.mood == NpcMood.RAGDOLL) continue
+        val d = npc.position.xzDistanceTo(other.position)
+        if (d < bestDist) {
+          bestDist = d
+          targetPos = other.position
+          targetNpcIndex = j
+          targetIsLocalPlayer = false
+        }
       }
-    }
-    if (!playerUsername.equals("Redzin", ignoreCase = true) && player.vehicleId == null) {
-      val d = npc.position.xzDistanceTo(player.position)
-      if (d < bestDist) {
-        bestDist = d
-        targetPos = player.position
-        targetNpcIndex = -1
-        targetIsLocalPlayer = true
+      if (!playerUsername.equals("Redzin", ignoreCase = true) && player.vehicleId == null) {
+        val d = npc.position.xzDistanceTo(player.position)
+        if (d < bestDist) {
+          bestDist = d
+          targetPos = player.position
+          targetNpcIndex = -1
+          targetIsLocalPlayer = true
+        }
       }
-    }
-    for (rp in remotePlayers.values) {
-      if (rp.username.equals("Redzin", ignoreCase = true) || rp.isInVehicle) continue
-      val d = npc.position.xzDistanceTo(rp.position)
-      if (d < bestDist) {
-        bestDist = d
-        targetPos = rp.position
-        targetNpcIndex = -1
-        targetIsLocalPlayer = false
+      for (rp in remotePlayers.values) {
+        if (rp.username.equals("Redzin", ignoreCase = true) || rp.isInVehicle) continue
+        val d = npc.position.xzDistanceTo(rp.position)
+        if (d < bestDist) {
+          bestDist = d
+          targetPos = rp.position
+          targetNpcIndex = -1
+          targetIsLocalPlayer = false
+        }
       }
     }
 
@@ -1192,55 +1453,143 @@ class GameSimulation(
     val dx = target.x - npc.position.x
     val dz = target.z - npc.position.z
     val dist = sqrt(dx * dx + dz * dz).coerceAtLeast(0.01f)
+    val dirX = dx / dist
+    val dirZ = dz / dist
     val yaw = lerpAngleDeg(npc.yawDeg, atan2(dx, dz) * (180f / PI.toFloat()), dt * 10f)
 
     var nx = npc.position.x
     var nz = npc.position.z
     var vx = 0f
     var vz = 0f
-    if (dist > 8f) {
-      val chaseSpeed = 3.6f
-      vx = (dx / dist) * chaseSpeed
-      vz = (dz / dist) * chaseSpeed
-      nx = clamp(nx + vx * dt, -52f, 52f)
-      nz = clamp(nz + vz * dt, -52f, 52f)
-      for (box in world.solidColliders) {
-        val res = box.resolveCircleXZ(nx, nz, 0.35f, 0f, 1.7f)
-        if (res != null) { nx = res.x; nz = res.y }
+    var dodgeTimer = npc.dodgeTimer
+    var strafeDir = npc.strafeDir
+    // Troca o lado do strafe de tempos em tempos (imprevisivel)
+    if ((elapsedTime * 0.45f).toInt() % 2 == 0) strafeDir = abs(strafeDir) else strafeDir = -abs(strafeDir)
+    if (strafeDir == 0f) strafeDir = 1f
+
+    val hurt = npc.health < 45f
+    val playerArmedClose = targetIsLocalPlayer && player.weapon != WeaponKind.NONE && dist < 8f
+
+    when {
+      dodgeTimer > 0f -> {
+        // Pulo lateral de esquiva (tiro ou carro)
+        dodgeTimer = max(0f, dodgeTimer - dt)
+        vx = npc.dodgeDirX * 7.5f
+        vz = npc.dodgeDirZ * 7.5f
+      }
+      hurt && npc.sinceHitTimer < 6f && targetIsLocalPlayer -> {
+        // Procura cobertura: ponto atras do colisor mais perto, longe do jogador
+        var coverX: Float? = null
+        var coverZ: Float? = null
+        var bestCover = Float.MAX_VALUE
+        for (box in world.solidColliders) {
+          if (box.maxY < 1.4f) continue
+          val cx = (box.minX + box.maxX) * 0.5f
+          val cz = (box.minZ + box.maxZ) * 0.5f
+          val dBox = npc.position.xzDistanceTo(Vec3(cx, 0f, cz))
+          if (dBox > 20f) continue
+          val awayX = cx - target.x
+          val awayZ = cz - target.z
+          val awayLen = sqrt(awayX * awayX + awayZ * awayZ).coerceAtLeast(0.1f)
+          val halfDiag = sqrt(
+            ((box.maxX - box.minX) * 0.5f).let { it * it } +
+              ((box.maxZ - box.minZ) * 0.5f).let { it * it }
+          )
+          val px = cx + (awayX / awayLen) * (halfDiag + 1.0f)
+          val pz = cz + (awayZ / awayLen) * (halfDiag + 1.0f)
+          val dCover = npc.position.xzDistanceTo(Vec3(px, 0f, pz))
+          if (dCover < bestCover) {
+            bestCover = dCover
+            coverX = px
+            coverZ = pz
+          }
+        }
+        val losBlocked = lineOfSightBlocked(npc.position.x, npc.position.z, target.x, target.z)
+        if (coverX != null && coverZ != null && !losBlocked) {
+          val cdx = coverX - npc.position.x
+          val cdz = coverZ - npc.position.z
+          val cLen = sqrt(cdx * cdx + cdz * cdz).coerceAtLeast(0.1f)
+          vx = (cdx / cLen) * 5.2f
+          vz = (cdz / cLen) * 5.2f
+        } else {
+          // Ja esta atras de cobertura: strafe curto espiando e atirando
+          vx = -dirZ * strafeDir * 1.6f
+          vz = dirX * strafeDir * 1.6f
+        }
+      }
+      playerArmedClose || dist < 6.5f -> {
+        // Recua mantendo distancia de tiro, em ziguezague
+        val zig = sin(elapsedTime * 5.5f) * 0.7f
+        vx = (-dirX + -dirZ * zig) * 4.4f
+        vz = (-dirZ + dirX * zig) * 4.4f
+      }
+      dist > 15f -> {
+        // Persegue em ziguezague (dificil de acertar)
+        val zig = sin(elapsedTime * 4.2f) * 0.55f
+        vx = (dirX + -dirZ * zig) * 4.6f
+        vz = (dirZ + dirX * zig) * 4.6f
+      }
+      else -> {
+        // Distancia ideal de tiro: orbita o alvo (strafe)
+        vx = (-dirZ * strafeDir + dirX * (dist - 11f) * 0.12f) * 3.4f
+        vz = (dirX * strafeDir + dirZ * (dist - 11f) * 0.12f) * 3.4f
       }
     }
 
+    nx = clamp(nx + vx * dt, -148f, 148f)
+    nz = clamp(nz + vz * dt, -148f, 148f)
+    for (box in world.solidColliders) {
+      val res = box.resolveCircleXZ(nx, nz, 0.35f, 0f, 1.7f)
+      if (res != null) { nx = res.x; nz = res.y }
+    }
+
     var cooldown = npc.attackCooldown - dt
-    if (dist <= 14f && cooldown <= 0f) {
-      cooldown = 0.85f
-      val from = Vec3(nx + (dx / dist) * 0.55f, npc.position.y + 1.35f, nz + (dz / dist) * 0.55f)
-      val to = Vec3(target.x, target.y + 1.15f, target.z)
+    val losBlockedNow = lineOfSightBlocked(nx, nz, target.x, target.z)
+    if (dist <= 16f && cooldown <= 0f && !losBlockedNow) {
+      cooldown = if (aggroOnPlayer) 0.70f else 0.85f
+      val from = Vec3(nx + dirX * 0.55f, npc.position.y + 1.35f, nz + dirZ * 0.55f)
+      // Precisao: erra mais se o jogador esta correndo/de carro ou longe
+      val missChance = when {
+        targetIsLocalPlayer && player.vehicleId != null -> 0.45f
+        targetIsLocalPlayer && player.posture == PlayerPosture.RUN -> 0.38f
+        targetIsLocalPlayer && player.isCrouching -> 0.30f
+        else -> 0.12f + dist / 16f * 0.15f
+      }
+      val missed = kotlin.random.Random.nextFloat() < missChance
+      val spread = if (missed) (kotlin.random.Random.nextFloat() - 0.5f) * 3.2f else 0f
+      val to = Vec3(target.x - dirZ * spread, target.y + 1.15f, target.z + dirX * spread)
       tracers.add(TracerEffect(from = from, to = to, timer = 0.12f))
-      sfx.playImpactHit()
-      if (targetNpcIndex >= 0) {
-        val victim = npcs[targetNpcIndex]
-        val newHealth = victim.health - 34f
-        npcs[targetNpcIndex] = if (newHealth <= 0f) {
-          showToast("Sexta Feira derrubou ${victim.name}!")
-          victim.copy(
-            health = 0f,
-            mood = NpcMood.RAGDOLL,
-            ragdollTimer = 5f,
-            velocity = Vec3((dx / dist) * 4f, 3.5f, (dz / dist) * 4f),
-            ragdollSpinX = 30f,
-            ragdollSpinZ = 40f,
-          )
-        } else {
-          victim.copy(
-            health = newHealth,
-            mood = NpcMood.SCARED,
-            scareTimer = 2.2f,
-            velocity = Vec3((dx / dist) * 5.2f, 1.6f, (dz / dist) * 5.2f),
+      sfx.playGunshot(WeaponKind.PISTOL)
+      if (!missed) {
+        if (targetNpcIndex >= 0) {
+          val victim = npcs[targetNpcIndex]
+          val newHealth = victim.health - 34f
+          npcs[targetNpcIndex] = if (newHealth <= 0f) {
+            showToast("Sexta Feira derrubou ${victim.name}!")
+            victim.copy(
+              health = 0f,
+              mood = NpcMood.RAGDOLL,
+              ragdollTimer = 5f,
+              velocity = Vec3(dirX * 4f, 3.5f, dirZ * 4f),
+              ragdollSpinX = 30f,
+              ragdollSpinZ = 40f,
+            )
+          } else {
+            victim.copy(
+              health = newHealth,
+              mood = NpcMood.SCARED,
+              scareTimer = 2.2f,
+              velocity = Vec3(dirX * 5.2f, 1.6f, dirZ * 5.2f),
+            )
+          }
+        } else if (targetIsLocalPlayer) {
+          val dmg = if (player.vehicleId != null) 4f else 7f
+          player = player.copy(health = max(0f, player.health - dmg))
+          showToast(
+            if (aggroOnPlayer) "Sexta Feira esta revidando os seus tiros!"
+            else "Sexta Feira esta atirando em voce!"
           )
         }
-      } else if (targetIsLocalPlayer) {
-        player = player.copy(health = max(0f, player.health - 9f))
-        showToast("Sexta Feira esta atirando em voce!")
       }
     }
 
@@ -1249,6 +1598,8 @@ class GameSimulation(
       velocity = Vec3(vx, 0f, vz),
       yawDeg = yaw,
       attackCooldown = cooldown,
+      dodgeTimer = dodgeTimer,
+      strafeDir = strafeDir,
       animTime = npc.animTime + dt,
     )
   }
@@ -1382,8 +1733,8 @@ class GameSimulation(
     val bench = world.benches.firstOrNull { it.id == activeBenchId }
     if (bench != null) {
       val rad = bench.yawDeg * (PI.toFloat() / 180f)
-      var exitX = clamp(bench.center.x + sin(rad) * 1.48f, -56f, 56f)
-      var exitZ = clamp(bench.center.z + cos(rad) * 1.48f, -56f, 56f)
+      var exitX = clamp(bench.center.x + sin(rad) * 1.48f, -148f, 148f)
+      var exitZ = clamp(bench.center.z + cos(rad) * 1.48f, -148f, 148f)
       val groundY = getGroundHeight(exitX, exitZ)
       for (box in world.solidColliders) {
         val resolved = box.resolveCircleXZ(exitX, exitZ, 0.44f, groundY, groundY + 1.75f)
@@ -1404,6 +1755,7 @@ class GameSimulation(
   }
 
   private fun exitVehicleLocked() {
+    sfx.stopEngine()
     val activeId = player.vehicleId ?: return
     val idx = vehicles.indexOfFirst { it.id == activeId }
     if (idx >= 0) {
@@ -1411,8 +1763,8 @@ class GameSimulation(
       vehicles[idx] = v.copy(isOccupiedByPlayer = false)
       val rad = v.yawDeg * (PI.toFloat() / 180f)
       // Step out on driver's left side
-      val exitX = clamp(v.position.x - cos(rad) * 2.1f, -56f, 56f)
-      val exitZ = clamp(v.position.z + sin(rad) * 2.1f, -56f, 56f)
+      val exitX = clamp(v.position.x - cos(rad) * 2.1f, -148f, 148f)
+      val exitZ = clamp(v.position.z + sin(rad) * 2.1f, -148f, 148f)
       player = player.copy(
         position = Vec3(exitX, getGroundHeight(exitX, exitZ), exitZ),
         velocity = Vec3.ZERO,
@@ -1482,6 +1834,13 @@ class GameSimulation(
     val px = player.position.x
     val pz = player.position.z
     return when {
+      px > 100f && pz in 12f..56f -> "Lago Redland • Redland"
+      px in 52f..76f && pz in 84f..104f -> "Loja de Armas • Zona Sul"
+      ax > 96f || az > 96f -> "Rodovia do Contorno • Redland"
+      pz < -72f -> "Zona Norte • Redland"
+      pz > 72f -> "Zona Sul • Redland"
+      px < -72f -> "Zona Oeste • Redland"
+      px > 72f -> "Zona Leste • Redland"
       px > 45f && pz < -45f -> "Morro Redland • Redland"
       pz > 52f -> "Ponte Vermelha • Redland"
       px > 40f && pz > 40f -> "Parque Redland • Redland"
@@ -1565,6 +1924,9 @@ class GameSimulation(
       currentRoom = currentRoom,
       remotePlayers = remotePlayers.values.toList(),
       chatMessages = chatMessages.toList(),
+      weaponName = player.weapon.displayName,
+      ammo = player.ammo,
+      hasWeapon = player.weapon != WeaponKind.NONE,
     )
   }
 }

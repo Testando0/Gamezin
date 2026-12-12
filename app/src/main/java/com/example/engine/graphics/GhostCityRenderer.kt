@@ -21,6 +21,7 @@ import com.example.game.model.PlayerState
 import com.example.game.model.ProjectedNametag
 import com.example.game.model.RemotePlayerState
 import com.example.game.model.VehicleState
+import com.example.game.model.WeaponKind
 import com.example.game.simulation.GameSimulation
 import com.example.game.world.GhostCityWorld
 import java.nio.ByteBuffer
@@ -732,6 +733,37 @@ class GhostCityRenderer(
     drawPart(cubeMesh, px - 0.15f * sinY, py + 1.06f, pz - 0.15f * cosY, v.pitchDeg, v.yawDeg, v.rollDeg, 1.68f, 0.52f, 2.10f, 0.16f, 0.22f, 0.28f, MaterialKind.GLASS_STOREFRONT, 0f)
     drawPart(cubeMesh, px - 0.15f * sinY, py + 1.34f, pz - 0.15f * cosY, v.pitchDeg, v.yawDeg, v.rollDeg, 1.62f, 0.08f, 1.90f, v.colorRgb[0], v.colorRgb[1], v.colorRgb[2], MaterialKind.CAR_METALLIC, 0f)
 
+    // Detalhes que tiram o aspecto de caixa: capo inclinado, para-choques,
+    // grade, espelhos, frisos de porta, placa, escapamento e aerofolio
+    fun carPart(lx: Float, ly: Float, lz: Float, sx: Float, sy: Float, sz: Float, r: Float, g: Float, b: Float, mat: MaterialKind, emissive: Float = 0f) {
+      drawPart(
+        cubeMesh,
+        px + lx * cosY + lz * sinY, py + ly, pz - lx * sinY + lz * cosY,
+        v.pitchDeg, v.yawDeg, v.rollDeg, sx, sy, sz, r, g, b, mat, emissive,
+      )
+    }
+    val darkTrim = floatArrayOf(0.10f, 0.11f, 0.14f)
+    carPart(0f, 0.78f, 1.72f, 1.80f, 0.20f, 0.85f, v.colorRgb[0] * 0.92f, v.colorRgb[1] * 0.92f, v.colorRgb[2] * 0.92f, MaterialKind.CAR_METALLIC) // capo
+    carPart(0f, 0.38f, 2.12f, 1.94f, 0.30f, 0.16f, darkTrim[0], darkTrim[1], darkTrim[2], MaterialKind.MATTE_PLASTER) // para-choque dianteiro
+    carPart(0f, 0.38f, -2.12f, 1.94f, 0.30f, 0.16f, darkTrim[0], darkTrim[1], darkTrim[2], MaterialKind.MATTE_PLASTER) // traseiro
+    carPart(0f, 0.62f, 2.10f, 1.05f, 0.20f, 0.08f, 0.16f, 0.18f, 0.22f, MaterialKind.CAR_METALLIC) // grade
+    carPart(0f, 0.44f, -2.21f, 0.52f, 0.16f, 0.04f, 0.94f, 0.94f, 0.96f, MaterialKind.MATTE_PLASTER) // placa
+    carPart(-0.62f, 0.24f, -2.18f, 0.14f, 0.12f, 0.22f, 0.55f, 0.58f, 0.62f, MaterialKind.CAR_METALLIC) // escapamento
+    carPart(-1.02f, 1.08f, 0.72f, 0.12f, 0.18f, 0.28f, v.colorRgb[0], v.colorRgb[1], v.colorRgb[2], MaterialKind.CAR_METALLIC) // espelho esq
+    carPart(1.02f, 1.08f, 0.72f, 0.12f, 0.18f, 0.28f, v.colorRgb[0], v.colorRgb[1], v.colorRgb[2], MaterialKind.CAR_METALLIC) // espelho dir
+    carPart(-0.97f, 0.72f, 0.1f, 0.04f, 0.06f, 2.5f, darkTrim[0], darkTrim[1], darkTrim[2], MaterialKind.MATTE_PLASTER) // friso esq
+    carPart(0.97f, 0.72f, 0.1f, 0.04f, 0.06f, 2.5f, darkTrim[0], darkTrim[1], darkTrim[2], MaterialKind.MATTE_PLASTER) // friso dir
+    carPart(-0.97f, 0.30f, 0f, 0.05f, 0.18f, 2.7f, darkTrim[0], darkTrim[1], darkTrim[2], MaterialKind.MATTE_PLASTER) // saia lateral
+    carPart(0.97f, 0.30f, 0f, 0.05f, 0.18f, 2.7f, darkTrim[0], darkTrim[1], darkTrim[2], MaterialKind.MATTE_PLASTER)
+    if (v.kind == com.example.game.model.VehicleKind.SPORT_COUPE) {
+      carPart(0f, 1.02f, -1.95f, 1.70f, 0.08f, 0.42f, darkTrim[0], darkTrim[1], darkTrim[2], MaterialKind.CAR_METALLIC) // aerofolio
+      carPart(-0.65f, 0.88f, -1.95f, 0.10f, 0.24f, 0.30f, darkTrim[0], darkTrim[1], darkTrim[2], MaterialKind.MATTE_PLASTER)
+      carPart(0.65f, 0.88f, -1.95f, 0.10f, 0.24f, 0.30f, darkTrim[0], darkTrim[1], darkTrim[2], MaterialKind.MATTE_PLASTER)
+    }
+    if (v.kind == com.example.game.model.VehicleKind.TAXI_SEDAN) {
+      carPart(0f, 1.48f, -0.15f, 0.62f, 0.20f, 0.30f, 1.0f, 0.85f, 0.25f, MaterialKind.EMISSIVE_NEON, 0.65f) // luminoso taxi
+    }
+
     if (!fastMode) {
       val hOffZ = 2.08f
       drawPart(cubeMesh, px - 0.62f * cosY + hOffZ * sinY, py + 0.58f, pz + 0.62f * sinY + hOffZ * cosY, 0f, v.yawDeg, 0f, 0.36f, 0.18f, 0.08f, 1.0f, 0.96f, 0.78f, MaterialKind.EMISSIVE_NEON, 0.85f)
@@ -813,6 +845,26 @@ class GhostCityRenderer(
       simplifiedLod = false,
       isSitting = isSitting,
     )
+    if (p.weapon != WeaponKind.NONE && p.posture != PlayerPosture.SITTING && p.posture != PlayerPosture.PRONE) {
+      val rad = p.yawDeg * (PI.toFloat() / 180f)
+      val sinY = sin(rad)
+      val cosY = cos(rad)
+      val gx = p.position.x + 0.34f * cosY + 0.55f * sinY
+      val gz = p.position.z - 0.34f * sinY + 0.55f * cosY
+      val gy = p.position.y + 1.32f * heightScale
+      val (barrelLen, barrelH) = when (p.weapon) {
+        WeaponKind.PISTOL -> 0.52f to 0.14f
+        WeaponKind.SMG -> 0.78f to 0.16f
+        WeaponKind.SHOTGUN -> 1.05f to 0.17f
+        WeaponKind.RIFLE -> 1.15f to 0.15f
+        WeaponKind.NONE -> 0f to 0f
+      }
+      drawPart(cubeMesh, gx, gy, gz, 0f, p.yawDeg, 0f, 0.09f, barrelH, barrelLen, 0.10f, 0.10f, 0.13f, MaterialKind.CAR_METALLIC, 0f)
+      drawPart(cubeMesh, gx - 0.16f * sinY, gy - 0.16f, gz - 0.16f * cosY, 0f, p.yawDeg, 0f, 0.09f, 0.28f, 0.13f, 0.18f, 0.12f, 0.10f, MaterialKind.WOOD_BARK, 0f)
+      if (p.weapon == WeaponKind.RIFLE || p.weapon == WeaponKind.SMG) {
+        drawPart(cubeMesh, gx + 0.05f * sinY, gy - 0.20f, gz + 0.05f * cosY, 0f, p.yawDeg, 0f, 0.08f, 0.30f, 0.11f, 0.12f, 0.12f, 0.15f, MaterialKind.MATTE_PLASTER, 0f)
+      }
+    }
   }
 
   private fun renderNpc(npc: NpcState, simplifiedLod: Boolean) {
@@ -1090,7 +1142,7 @@ class GhostCityRenderer(
     drawPartLocal(cubeMesh, -0.30f, 1.06f, armOffsetZ, bodyPitchDeg + armSwingDeg, bodyRollDeg, 0.14f, 0.56f * heightScale, 0.14f, skinR, skinG, skinB)
     drawPartLocal(cubeMesh, 0.30f, 1.06f, -armOffsetZ, bodyPitchDeg - armSwingDeg, bodyRollDeg, 0.14f, 0.56f * heightScale, 0.14f, skinR, skinG, skinB)
 
-    if (isHandsomeProtagonist) {
+    run {
       val shoeOff = sin(legSwingDeg * (PI.toFloat() / 180f)) * 0.20f + 0.03f
       drawPartLocal(cubeMesh, -0.12f, 0.08f, shoeOff, bodyPitchDeg, bodyRollDeg, 0.19f, 0.13f, 0.27f, shoesR, shoesG, shoesB)
       drawPartLocal(cubeMesh, 0.12f, 0.08f, -shoeOff + 0.06f, bodyPitchDeg, bodyRollDeg, 0.19f, 0.13f, 0.27f, shoesR, shoesG, shoesB)
@@ -1098,6 +1150,13 @@ class GhostCityRenderer(
       drawPartLocal(cubeMesh, -0.30f, 1.24f, 0f, bodyPitchDeg + armSwingDeg * 0.5f, bodyRollDeg, 0.17f, 0.20f, 0.17f, shirtR, shirtG, shirtB)
       drawPartLocal(cubeMesh, 0.30f, 1.24f, 0f, bodyPitchDeg - armSwingDeg * 0.5f, bodyRollDeg, 0.17f, 0.20f, 0.17f, shirtR, shirtG, shirtB)
       drawPartLocal(sphereMesh, 0.02f, 1.70f, 0.08f, bodyPitchDeg, bodyRollDeg, 0.23f, 0.12f, 0.18f, hairR, hairG, hairB)
+      // Rosto e roupa: olhos, cinto, ziper e maos (volume, nao boneco chapado)
+      drawPartLocal(cubeMesh, -0.07f, 1.58f, 0.145f, bodyPitchDeg, bodyRollDeg, 0.045f, 0.06f, 0.02f, 0.08f, 0.07f, 0.09f)
+      drawPartLocal(cubeMesh, 0.07f, 1.58f, 0.145f, bodyPitchDeg, bodyRollDeg, 0.045f, 0.06f, 0.02f, 0.08f, 0.07f, 0.09f)
+      drawPartLocal(cubeMesh, 0f, 0.82f, 0.01f, bodyPitchDeg, bodyRollDeg, 0.46f, 0.09f, 0.26f, 0.14f, 0.12f, 0.16f)
+      drawPartLocal(cubeMesh, 0f, 1.10f, 0.13f, bodyPitchDeg, bodyRollDeg, 0.05f, 0.52f, 0.02f, 0.90f, 0.90f, 0.92f)
+      drawPartLocal(sphereMesh, -0.30f, 0.76f, armOffsetZ, bodyPitchDeg, bodyRollDeg, 0.15f, 0.15f, 0.15f, skinR, skinG, skinB)
+      drawPartLocal(sphereMesh, 0.30f, 0.76f, -armOffsetZ, bodyPitchDeg, bodyRollDeg, 0.15f, 0.15f, 0.15f, skinR, skinG, skinB)
     }
   }
 

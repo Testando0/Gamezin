@@ -40,7 +40,24 @@ data class PlayerState(
   val cash: Int = 500,
   val vehicleId: String? = null,
   val benchId: String? = null,
+  val weapon: WeaponKind = WeaponKind.NONE,
+  val ammo: Int = 0,
+  val shootTimer: Float = 0f,
 )
+
+enum class WeaponKind(
+  val displayName: String,
+  val damage: Float,
+  val fireIntervalSec: Float,
+  val rangeM: Float,
+  val pellets: Int = 1,
+) {
+  NONE("Sem arma", 0f, 0f, 0f),
+  PISTOL("Pistola Red9", 26f, 0.34f, 34f),
+  SMG("Submetralhadora Raptor", 15f, 0.11f, 30f),
+  SHOTGUN("Escopeta Brejo-12", 13f, 0.85f, 18f, pellets = 6),
+  RIFLE("Fuzil Redland AR", 38f, 0.16f, 48f),
+}
 
 enum class VehicleKind {
   TAXI_SEDAN,
@@ -109,6 +126,14 @@ data class NpcState(
   val patrolWaypoints: List<Vec3> = emptyList(),
   val waypointIdx: Int = 0,
   val attackCooldown: Float = 0f,
+  // IA defensiva da Sexta Feira
+  val dodgeTimer: Float = 0f,
+  val dodgeCooldown: Float = 0f,
+  val dodgeDirX: Float = 0f,
+  val dodgeDirZ: Float = 0f,
+  val aggroTimer: Float = 0f,
+  val sinceHitTimer: Float = 99f,
+  val strafeDir: Float = 1f,
 ) {
   override fun equals(other: Any?): Boolean {
     if (this === other) return true
@@ -123,6 +148,7 @@ enum class ShopCategory {
   RESTAURANT,
   MARKET,
   DRINKS,
+  WEAPONS,
 }
 
 data class ShopItem(
@@ -133,6 +159,8 @@ data class ShopItem(
   val hungerRestore: Float,
   val healthRestore: Float = 0f,
   val isDrink: Boolean = false,
+  val weapon: WeaponKind = WeaponKind.NONE,
+  val ammoPack: Int = 0,
 )
 
 data class ShopDefinition(
@@ -269,6 +297,9 @@ data class HudSnapshot(
   val currentRoom: String = "",
   val remotePlayers: List<RemotePlayerState> = emptyList(),
   val chatMessages: List<ChatMessage> = emptyList(),
+  val weaponName: String = "Sem arma",
+  val ammo: Int = 0,
+  val hasWeapon: Boolean = false,
 )
 
 data class MinimapMarker(

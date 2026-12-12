@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Hotel
+import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.KeyboardDoubleArrowDown
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Person
@@ -181,6 +182,7 @@ fun HudOverlay(
   onToggleCrouch: () -> Unit,
   onToggleProne: () -> Unit,
   onContextualAction: () -> Unit,
+  onShoot: () -> Unit,
   onVehicleInput: (gas: Boolean, brake: Boolean, handbrake: Boolean, steer: Float) -> Unit,
   onHorn: () -> Unit,
   onOpenInventory: () -> Unit,
@@ -295,6 +297,7 @@ fun HudOverlay(
         onToggleCrouch = onToggleCrouch,
         onToggleProne = onToggleProne,
         onContextualAction = onContextualAction,
+        onShoot = onShoot,
         onOpenInventory = onOpenInventory,
         modifier = Modifier
           .align(Alignment.BottomEnd)
@@ -440,6 +443,16 @@ private fun PlayerStatusCard(
             fontWeight = FontWeight.SemiBold,
           )
         }
+
+        if (hud.hasWeapon) {
+          Spacer(modifier = Modifier.height(4.dp))
+          Text(
+            text = "${hud.weaponName} • ${hud.ammo} balas",
+            color = RedgovCrimson,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.ExtraBold,
+          )
+        }
       }
     }
   }
@@ -460,7 +473,7 @@ private fun CircularMinimap(hud: HudSnapshot) {
       val radius = size.minDimension * 0.5f
       val cx = size.width * 0.5f
       val cy = size.height * 0.5f
-      val worldToMap = radius / 54f
+      val worldToMap = radius / 88f
 
       // Rotate radar relative to camera yaw so up = camera look direction
       rotate(degrees = hud.cameraYawDeg, pivot = Offset(cx, cy)) {
@@ -670,6 +683,7 @@ private fun OnFootActionCluster(
   onToggleCrouch: () -> Unit,
   onToggleProne: () -> Unit,
   onContextualAction: () -> Unit,
+  onShoot: () -> Unit,
   onOpenInventory: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -678,6 +692,22 @@ private fun OnFootActionCluster(
     horizontalAlignment = Alignment.End,
     verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
+    // Botao ATIRAR (arma comprada na Loja de Armas)
+    Row(
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      ActionCircleButton(
+        icon = Icons.Filled.MyLocation,
+        label = if (hud.hasWeapon) "ATIRAR ${hud.ammo}" else "ATIRAR",
+        active = hud.hasWeapon,
+        accentColor = RedgovCrimson,
+        sizeDp = 66,
+        testTag = "shoot_button",
+        onClick = onShoot,
+      )
+    }
+
     // Top row: Backpack, Contextual Action (glowing when active!), Jump
     Row(
       horizontalArrangement = Arrangement.spacedBy(10.dp),
