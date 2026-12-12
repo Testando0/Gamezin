@@ -1155,8 +1155,8 @@ class GhostCityRenderer(
     if (simplifiedLod) {
       drawPartLocal(sphereMesh, 0f, 1.76f, -0.02f, bodyPitchDeg, bodyRollDeg, 0.27f, 0.20f, 0.29f, hairR, hairG, hairB)
       val aOff = sin(armSwingDeg * (PI.toFloat() / 180f)) * 0.26f
-      limb(-0.32f, 1.40f, 0f, -0.34f, 0.86f, aOff, 0.13f, skinR, skinG, skinB)
-      limb(0.32f, 1.40f, 0f, 0.34f, 0.86f, -aOff, 0.13f, skinR, skinG, skinB)
+      limb(-0.32f, 1.40f, 0f, 0.86f, aOff, 0.13f, skinR, skinG, skinB)
+      limb(0.32f, 1.40f, 0f, 0.86f, -aOff, 0.13f, skinR, skinG, skinB)
       return
     }
 
