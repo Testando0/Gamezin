@@ -779,6 +779,7 @@ private fun OnFootActionCluster(
         is ContextualAction.ExitVehicle -> "SAIR"
         is ContextualAction.SitOnBench -> "SENTAR"
         is ContextualAction.StandUpFromBench -> "LEVANTAR"
+        is ContextualAction.UseInteractPoint -> (hud.contextualAction as ContextualAction.UseInteractPoint).label
         ContextualAction.None -> "AÇÃO"
       }
       val actionIcon = when (hud.contextualAction) {
@@ -787,6 +788,7 @@ private fun OnFootActionCluster(
         is ContextualAction.ExitVehicle -> Icons.Filled.ExitToApp
         is ContextualAction.SitOnBench -> Icons.Filled.EventSeat
         is ContextualAction.StandUpFromBench -> Icons.Filled.ArrowUpward
+        is ContextualAction.UseInteractPoint -> Icons.Filled.TouchApp
         ContextualAction.None -> Icons.Filled.TouchApp
       }
       val hasAction = hud.contextualAction != ContextualAction.None
@@ -794,6 +796,7 @@ private fun OnFootActionCluster(
         is ContextualAction.TalkShopClerk -> RedgovPink
         is ContextualAction.SitOnBench -> RedgovEmerald
         is ContextualAction.StandUpFromBench -> RedgovCyan
+        is ContextualAction.UseInteractPoint -> RedgovEmerald
         else -> RedgovGold
       }
 

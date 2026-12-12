@@ -126,7 +126,7 @@ object ModelChunkBuilder {
           val wx = p.x + lx * c + lz * s
           val wz = p.z - lx * s + lz * c
           verts[vCursor++] = wx
-          verts[vCursor++] = ly
+          verts[vCursor++] = ly + p.y
           verts[vCursor++] = wz
           verts[vCursor++] = nx * c + nz * s
           verts[vCursor++] = ny

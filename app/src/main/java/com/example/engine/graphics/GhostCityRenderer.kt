@@ -20,6 +20,7 @@ import com.example.game.model.PlayerPosture
 import com.example.game.model.PlayerState
 import com.example.game.model.ProjectedNametag
 import com.example.game.model.RemotePlayerState
+import com.example.game.model.VehicleKind
 import com.example.game.model.VehicleState
 import com.example.game.model.WeaponKind
 import com.example.game.simulation.GameSimulation
@@ -116,6 +117,9 @@ class GhostCityRenderer(
   private var customPlazaGlb: GlbAssetLoader.LoadedGlbMesh? = null
   private var customPlayerGlb: GlbAssetLoader.LoadedGlbMesh? = null
   private var customCarGlb: GlbAssetLoader.LoadedGlbMesh? = null
+  // 2.1: carros dirigiveis com modelo .rgm (KayKit), cor assada por vertice
+  private var sedanModelMesh: GpuMesh? = null
+  private var taxiModelMesh: GpuMesh? = null
 
   // Shadow Map FBO
   private var shadowFbo = 0
@@ -189,6 +193,12 @@ class GhostCityRenderer(
 
     batchedStaticWorldMesh = StaticWorldBatchBuilder.build(world)
     modelChunks = ModelChunkBuilder.build(context, world.modelPlacements)
+    sedanModelMesh = RgmModelLoader.load(context, "kay-car-sedan.rgm")?.let {
+      GpuMesh.uploadBatched(it.vertices, it.indices)
+    }
+    taxiModelMesh = RgmModelLoader.load(context, "kay-car-taxi.rgm")?.let {
+      GpuMesh.uploadBatched(it.vertices, it.indices)
+    }
     cubeMesh = ProceduralMeshFactory.createUnitCube()
     sphereMesh = ProceduralMeshFactory.createSphere(8, 12)
     cylinderMesh = ProceduralMeshFactory.createCylinder(12)
@@ -742,6 +752,17 @@ class GhostCityRenderer(
   }
 
   private fun renderVehicle(v: VehicleState, fastMode: Boolean) {
+    val modelMesh = when (v.kind) {
+      VehicleKind.TAXI_SEDAN -> taxiModelMesh
+      VehicleKind.CITY_SEDAN -> sedanModelMesh
+      VehicleKind.SPORT_COUPE -> null
+    }
+    if (modelMesh != null) {
+      GLES32.glUniform1i(activeUUseVertColor, 1)
+      drawPart(modelMesh, v.position.x, v.position.y, v.position.z, v.pitchDeg, v.yawDeg, v.rollDeg, 1f, 1f, 1f, 1f, 1f, 1f, MaterialKind.CAR_METALLIC, 0f)
+      GLES32.glUniform1i(activeUUseVertColor, 0)
+      return
+    }
     if (customCarGlb != null) {
       val glb = customCarGlb!!
       drawPart(glb.mesh, v.position.x, v.position.y, v.position.z, v.pitchDeg, v.yawDeg, v.rollDeg, 1f, 1f, 1f, v.colorRgb[0], v.colorRgb[1], v.colorRgb[2], MaterialKind.CAR_METALLIC, 0f)

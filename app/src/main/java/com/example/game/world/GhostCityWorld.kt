@@ -2,6 +2,7 @@ package com.example.game.world
 
 import com.example.engine.math.AABB
 import com.example.engine.math.Vec3
+import com.example.game.model.InteractPoint
 import com.example.game.model.MaterialKind
 import com.example.game.model.NpcRole
 import com.example.game.model.NpcState
@@ -28,6 +29,9 @@ class GhostCityWorld {
   val modelPlacements = ArrayList<ModelPlacement>()
   val cityAreas = ArrayList<CityArea>()
   val cityCenters = ArrayList<Vec3>()
+  // REDGOV 2.1: interiores funcionais (elevador/emprego/cama/mesa) e NPCs extras
+  val interactPoints = ArrayList<InteractPoint>()
+  val extraNpcs = ArrayList<NpcState>()
 
   // Monument & Fountain transform centers
   val monumentCenter = Vec3(0f, 0f, -8.5f)
@@ -41,6 +45,7 @@ class GhostCityWorld {
     buildRedlandExpansion()
     buildRioPalmsAndUmbrellas()
     buildGreaterRedland()
+    buildRedlandInteriors()
     buildCountryExpansion()
   }
 
@@ -252,8 +257,7 @@ class GhostCityWorld {
 
     // --- NORTH SKYLINE TOWERS (Iconic background behind the Heart Monument!) ---
     // Center Tall Tower (behind monument at z = -44)
-    addBox(0f, 15f, -46f, 11f, 30f, 10f, sandyYellow, MaterialKind.BUILDING_WINDOWS)
-    addBox(0f, 30.4f, -46f, 11.4f, 0.8f, 10.4f, darkAwning, MaterialKind.MATTE_PLASTER, hasCollider = false)
+    addPlacement(ModelPlacement("ken-skyscraper-a.rgm", 0f, -46f, chunk = "redland-norte", scale = 0.85f))
 
     // --- FUNCTIONAL SHOP 1: CAFÉ & BURGER GHOST (North-West at x = -14, z = -40, doorway at z = -35) ---
     buildAccessibleShopNorthFacing(
@@ -349,25 +353,14 @@ class GhostCityWorld {
     )
 
     // --- ADDITIONAL SKYLINE BLOCKS AROUND THE PLAZA (East, South, Corners) ---
-    // North-West & North-East corner towers
-    addBox(-34f, 11f, -43f, 14f, 22f, 12f, skyBlueTower, MaterialKind.BUILDING_WINDOWS)
-    addBox(34f, 12.5f, -43f, 14f, 25f, 12f, terracotta, MaterialKind.BUILDING_WINDOWS)
-
-    // West side flanking buildings (around Açaí shop)
-    addBox(-42f, 9f, -18f, 12f, 18f, 16f, terracotta, MaterialKind.BUILDING_WINDOWS)
-    addBox(-42f, 10.5f, 18f, 12f, 21f, 16f, sandyYellow, MaterialKind.BUILDING_WINDOWS)
-    addBox(-36f, 2.0f, 18f, 0.3f, 0.7f, 8f, darkAwning, MaterialKind.MATTE_PLASTER, hasCollider = false) // "GARAGEM" awning
-
-    // East side skyline ("FARMÁCIA" & "CAFÉ" facades like in screenshot)
-    addBox(42f, 9.5f, -15f, 12f, 19f, 18f, warmCream, MaterialKind.BUILDING_WINDOWS)
-    addBox(42f, 11f, 12f, 12f, 22f, 20f, skyBlueTower, MaterialKind.BUILDING_WINDOWS)
-    addBox(36f, 3.6f, -15f, 1.2f, 0.5f, 14f, darkAwning, MaterialKind.MATTE_PLASTER, hasCollider = false)
-    addBox(36f, 3.6f, 12f, 1.2f, 0.5f, 16f, darkAwning, MaterialKind.MATTE_PLASTER, hasCollider = false)
-
-    // South side skyline (behind player spawn)
-    addBox(-22f, 10f, 44f, 18f, 20f, 12f, sandyYellow, MaterialKind.BUILDING_WINDOWS)
-    addBox(0f, 12f, 46f, 16f, 24f, 12f, terracotta, MaterialKind.BUILDING_WINDOWS)
-    addBox(22f, 9.5f, 44f, 18f, 19f, 12f, skyBlueTower, MaterialKind.BUILDING_WINDOWS)
+    // 2.1: skyline da praca com modelos de verdade (CC0)
+    addPlacement(ModelPlacement("ken-building-c.rgm", -34f, -43f, chunk = "redland-norte"))
+    addPlacement(ModelPlacement("quat-building-small.rgm", 34f, -43f, chunk = "redland-norte"))
+    addPlacement(ModelPlacement("kc-hotel.rgm", -42f, -18f, chunk = "redland-oeste"))
+    addPlacement(ModelPlacement("kay-building-e.rgm", -42f, 18f, yawDeg = 90f, chunk = "redland-oeste"))
+    addPlacement(ModelPlacement("kc-escritorio.rgm", -22f, 46f, chunk = "redland-sul"))
+    // Leste (restaurante + RedCorp) e sul (apartamentos) sao interiores
+    // entraveis construidos em buildRedlandInteriors().
   }
 
   private fun buildAccessibleShopNorthFacing(
@@ -598,14 +591,14 @@ class GhostCityWorld {
     }
 
     // --- NOVOS BAIRROS: torres no anel externo ---
-    addBox(-70f, 14f, -70f, 16f, 28f, 14f, terracotta, MaterialKind.BUILDING_WINDOWS) // Bairro Alto NW
-    addBox(72f, 12f, -38f, 14f, 24f, 16f, skyBlueTower, MaterialKind.BUILDING_WINDOWS) // Bairro Alto NE
-    addBox(72f, 13f, 10f, 12f, 26f, 14f, terracotta, MaterialKind.BUILDING_WINDOWS) // Leste
-    addBox(-72f, 12f, -10f, 12f, 24f, 14f, skyBlueTower, MaterialKind.BUILDING_WINDOWS) // Oeste
-    addBox(70f, 11f, 40f, 18f, 22f, 14f, warmCream, MaterialKind.BUILDING_WINDOWS) // Vila Sul SE
-    addBox(-70f, 10f, 40f, 16f, 20f, 16f, sandyYellow, MaterialKind.BUILDING_WINDOWS) // Vila Sul SW
-    addBox(-70f, 7f, 70f, 14f, 14f, 12f, terracotta, MaterialKind.BUILDING_WINDOWS) // Sul-Oeste
-    addBox(70f, 8f, 72f, 14f, 16f, 12f, skyBlueTower, MaterialKind.BUILDING_WINDOWS) // Sul-Leste
+    addPlacement(ModelPlacement("ken-building-g.rgm", -70f, -70f, chunk = "redland-norte")) // Bairro Alto NW
+    addPlacement(ModelPlacement("kc-hospital.rgm", 72f, -38f, chunk = "redland-leste")) // Hospital NE
+    addPlacement(ModelPlacement("ken-building-b.rgm", 72f, 10f, chunk = "redland-leste")) // Leste
+    addPlacement(ModelPlacement("quat-building-medium.rgm", -72f, -10f, yawDeg = 90f, chunk = "redland-oeste")) // Oeste
+    addPlacement(ModelPlacement("kc-shopping.rgm", 70f, 40f, chunk = "redland-sul")) // Shopping SE
+    addPlacement(ModelPlacement("kc-universidade.rgm", -70f, 40f, chunk = "redland-sul")) // Universidade SW
+    addPlacement(ModelPlacement("kc-biblioteca.rgm", -70f, 70f, chunk = "redland-sul")) // Biblioteca SW
+    addPlacement(ModelPlacement("kc-museu.rgm", 70f, 72f, chunk = "redland-sul")) // Museu SE
 
     // --- PARQUE REDLAND (sudeste): gramado, árvores e bancos ---
     val parkGrass = floatArrayOf(0.32f, 0.56f, 0.31f)
@@ -761,34 +754,41 @@ class GhostCityWorld {
     roadH(-105f, 10f); roadH(105f, 10f); roadV(-105f, 10f); roadV(105f, 10f)
     roadH(-80f); roadH(80f); roadV(-80f); roadV(80f)
 
+    // 2.1: torres e casas dos bairros sao modelos CC0 (nada de caixa)
+    val towerModels = listOf(
+      "ken-building-a.rgm", "ken-building-b.rgm", "ken-building-c.rgm",
+      "ken-building-e.rgm", "ken-building-g.rgm", "ken-building-h.rgm",
+      "kay-building-a.rgm", "kay-building-c.rgm", "kay-building-e.rgm",
+      "kay-building-g.rgm", "kc-escritorio.rgm", "kc-hotel.rgm",
+      "kc-predio-misto.rgm", "kc-galeria-salas.rgm", "quat-building-small.rgm",
+      "br-predio-apartamentos.rgm", "kc-banco.rgm",
+    )
+    val houseModels = listOf(
+      "kc-casa-simples.rgm", "kc-casa-media.rgm", "kc-casa-sobrado.rgm",
+      "kc-casas-geminadas.rgm", "kc-casa-terraco.rgm", "br-casa-terrea.rgm",
+      "br-casa-alpendre.rgm", "br-casa-sobrado.rgm", "br-casa-laje.rgm",
+      "sub-house-a.rgm", "sub-house-c.rgm", "sub-house-e.rgm", "sub-house-g.rgm",
+    )
+    fun chunkFor(cx: Float, cz: Float): String = when {
+      cz < -60f -> "redland-norte"
+      cz > 60f -> "redland-sul"
+      cx > 0f -> "redland-leste"
+      else -> "redland-oeste"
+    }
     fun tower(cx: Float, cz: Float, w: Float, d: Float, h: Float, color: FloatArray, seed: Int) {
-      addBox(cx, h / 2f, cz, w, h, d, color, MaterialKind.BUILDING_WINDOWS)
-      // Platibanda + telhado + caixa d'agua + ar-condicionado + antena
-      addBox(cx, h + 0.35f, cz, w + 0.5f, 0.7f, d + 0.5f, darkRoof, MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
-      addBox(cx - w * 0.28f, h + 1.15f, cz - d * 0.25f, 1.8f, 1.1f, 1.8f, floatArrayOf(0.25f, 0.45f, 0.70f), MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
-      addBox(cx + w * 0.30f, h + 0.95f, cz + d * 0.22f, 1.3f, 0.55f, 0.9f, floatArrayOf(0.78f, 0.80f, 0.84f), MaterialKind.CAR_METALLIC, hasCollider = false, blocksCamera = false)
-      if (seed % 3 == 0) {
-        addBox(cx + w * 0.1f, h + 2.6f, cz, 0.14f, 3.6f, 0.14f, darkRoof, MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
-        addBox(cx + w * 0.1f, h + 4.5f, cz, 0.32f, 0.32f, 0.32f, floatArrayOf(1f, 0.2f, 0.25f), MaterialKind.EMISSIVE_NEON, emissive = 0.9f, hasCollider = false, blocksCamera = false)
-      }
-      // Marquee / toldo comercial no terreo
-      addBox(cx, 3.1f, cz + d / 2f + 0.8f, w * 0.8f, 0.28f, 1.7f, darkRoof, MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
-      addBox(cx, 3.35f, cz + d / 2f + 1.62f, w * 0.55f, 0.18f, 0.08f, palette[(seed + 2) % palette.size], MaterialKind.EMISSIVE_NEON, emissive = 0.75f, hasCollider = false, blocksCamera = false)
+      val model = towerModels[seed % towerModels.size]
+      val yaw = if (cz > 0f) 180f else 0f
+      addPlacement(ModelPlacement(model, cx, cz, yawDeg = yaw, chunk = chunkFor(cx, cz)))
+      // Arvore e poste na calcada do predio
+      addPlacement(ModelPlacement("kc-ipe-amarelo.rgm", cx + w * 0.62f, cz + d * 0.62f, chunk = chunkFor(cx, cz)))
+      addPlacement(ModelPlacement("kc-poste-luz.rgm", cx - w * 0.62f, cz + d * 0.62f, chunk = chunkFor(cx, cz), collide = false))
     }
 
     fun house(cx: Float, cz: Float, color: FloatArray, seed: Int) {
-      addBox(cx, 1.9f, cz, 8f, 3.8f, 7f, color, MaterialKind.MATTE_PLASTER)
-      // Telhado em duas aguas (caixas inclinadas via yaw nao; usa degraus)
-      addBox(cx, 4.15f, cz, 8.8f, 0.5f, 7.8f, floatArrayOf(0.62f, 0.28f, 0.20f), MaterialKind.WOOD_BARK, hasCollider = false, blocksCamera = false)
-      addBox(cx, 4.65f, cz, 7.2f, 0.5f, 6.2f, floatArrayOf(0.68f, 0.32f, 0.23f), MaterialKind.WOOD_BARK, hasCollider = false, blocksCamera = false)
-      addBox(cx, 5.1f, cz, 5.2f, 0.45f, 4.2f, floatArrayOf(0.62f, 0.28f, 0.20f), MaterialKind.WOOD_BARK, hasCollider = false, blocksCamera = false)
-      // Porta e janelas acesas
-      addBox(cx - 1.8f, 1.1f, cz + 3.55f, 1.1f, 2.2f, 0.14f, floatArrayOf(0.30f, 0.18f, 0.12f), MaterialKind.WOOD_BARK, hasCollider = false, blocksCamera = false)
-      addBox(cx + 1.7f, 1.9f, cz + 3.55f, 1.6f, 1.2f, 0.14f, floatArrayOf(1.0f, 0.78f, 0.45f), MaterialKind.EMISSIVE_NEON, emissive = 0.55f, hasCollider = false, blocksCamera = false)
-      addBox(cx + 0.2f, 1.9f, cz + 3.55f, 1.1f, 1.2f, 0.14f, floatArrayOf(0.55f, 0.75f, 0.90f), MaterialKind.GLASS_STOREFRONT, hasCollider = false, blocksCamera = false)
-      if (seed % 2 == 0) {
-        addBox(cx + 4.6f, 0.5f, cz + 2f, 0.9f, 1.0f, 3.6f, floatArrayOf(0.72f, 0.70f, 0.68f), MaterialKind.PLAZA_TILE, hasCollider = false, blocksCamera = false)
-      }
+      val model = houseModels[seed % houseModels.size]
+      val yaw = if (cz > 0f) 180f else 0f
+      addPlacement(ModelPlacement(model, cx, cz, yawDeg = yaw, chunk = chunkFor(cx, cz)))
+      addPlacement(ModelPlacement("br-arvore-ipe.rgm", cx + 7f, cz + 6f, chunk = chunkFor(cx, cz)))
     }
 
     // Bairros novos: grade de quarteiroes fora das avenidas (80/105) e do centro
@@ -1014,6 +1014,80 @@ class GhostCityWorld {
         position = Vec3(-40f, 0f, -76f),
         yawDeg = 90f,
       ),
+      // 2.1: trafego nas rodovias entre as cidades (ida e volta)
+      VehicleState(
+        id = "traffic_rodovia_leste",
+        displayName = "Sedan BR-430 Leste",
+        kind = VehicleKind.CITY_SEDAN,
+        colorRgb = floatArrayOf(0.86f, 0.18f, 0.28f),
+        position = Vec3(180f, 0f, 3f),
+        yawDeg = 90f,
+        isTraffic = true,
+        routeWaypoints = listOf(
+          Vec3(398f, 0f, 3f), Vec3(398f, 0f, -3f),
+          Vec3(125f, 0f, -3f), Vec3(125f, 0f, 3f),
+        ),
+        currentWaypointIdx = 0,
+      ),
+      VehicleState(
+        id = "traffic_rodovia_leste_2",
+        displayName = "Taxi BR-430 Leste",
+        kind = VehicleKind.TAXI_SEDAN,
+        colorRgb = floatArrayOf(0.94f, 0.76f, 0.20f),
+        position = Vec3(330f, 0f, -3f),
+        yawDeg = 270f,
+        isTraffic = true,
+        routeWaypoints = listOf(
+          Vec3(125f, 0f, -3f), Vec3(125f, 0f, 3f),
+          Vec3(398f, 0f, 3f), Vec3(398f, 0f, -3f),
+        ),
+        currentWaypointIdx = 0,
+      ),
+      VehicleState(
+        id = "traffic_rodovia_norte",
+        displayName = "Sedan BR-430 Norte",
+        kind = VehicleKind.CITY_SEDAN,
+        colorRgb = floatArrayOf(0.24f, 0.48f, 0.88f),
+        position = Vec3(-3f, 0f, -200f),
+        yawDeg = 180f,
+        isTraffic = true,
+        routeWaypoints = listOf(
+          Vec3(-3f, 0f, -398f), Vec3(3f, 0f, -398f),
+          Vec3(3f, 0f, -125f), Vec3(-3f, 0f, -125f),
+        ),
+        currentWaypointIdx = 0,
+      ),
+      VehicleState(
+        id = "traffic_rodovia_norte_2",
+        displayName = "Compacto BR-430 Norte",
+        kind = VehicleKind.CITY_SEDAN,
+        colorRgb = floatArrayOf(0.32f, 0.80f, 0.74f),
+        position = Vec3(3f, 0f, -320f),
+        yawDeg = 0f,
+        isTraffic = true,
+        routeWaypoints = listOf(
+          Vec3(3f, 0f, -125f), Vec3(-3f, 0f, -125f),
+          Vec3(-3f, 0f, -398f), Vec3(3f, 0f, -398f),
+        ),
+        currentWaypointIdx = 0,
+      ),
+      // Dirigiveis estacionados nas cidades novas
+      VehicleState(
+        id = "car_vila_aurora",
+        displayName = "Sedan Vila Aurora",
+        kind = VehicleKind.CITY_SEDAN,
+        colorRgb = floatArrayOf(0.55f, 0.72f, 0.62f),
+        position = Vec3(430f, 0f, 20f),
+        yawDeg = 180f,
+      ),
+      VehicleState(
+        id = "car_porto_alto",
+        displayName = "Taxi Porto Alto",
+        kind = VehicleKind.TAXI_SEDAN,
+        colorRgb = floatArrayOf(0.94f, 0.76f, 0.20f),
+        position = Vec3(-20f, 0f, -430f),
+        yawDeg = 90f,
+      ),
     )
   }
 
@@ -1024,6 +1098,9 @@ class GhostCityWorld {
     for (shop in shops) {
       val faceYaw = when (shop.id) {
         "shop_acai" -> 90f
+        "shop_restaurante_sabor" -> 270f
+        "shop_vila_aurora" -> 180f
+        "shop_porto_alto" -> 270f
         else -> 0f
       }
       val shirt = when (shop.category) {
@@ -1103,6 +1180,7 @@ class GhostCityWorld {
       )
     }
 
+    list += extraNpcs
     return list
   }
 }

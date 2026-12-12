@@ -10,6 +10,7 @@ import com.example.engine.math.wrapAngleDeg
 import com.example.game.audio.SoundEffectsEngine
 import com.example.game.model.ContextualAction
 import com.example.game.model.HudSnapshot
+import com.example.game.model.InteractKind
 import com.example.game.model.InventoryItem
 import com.example.game.model.MarkerKind
 import com.example.game.model.MinimapMarker
@@ -98,6 +99,12 @@ class GameSimulation(
   @Volatile private var hornQueued = false
 
   // Notifications
+  // Emprego RedCorp: 0 sem tarefa, 1..3 entrega ativa
+  private var jobStage = 0
+  private var jobTarget = Vec3.ZERO
+  private var jobReward = 0
+  private var jobLabel = ""
+
   private var toastText: String? = null
   private var toastTimer = 0f
   private var hudPushAccum = 0f
@@ -671,10 +678,82 @@ class GameSimulation(
             _activeShop.value = shop
           }
         }
+        is ContextualAction.UseInteractPoint -> useInteractPointLocked(action.pointId)
         ContextualAction.None -> Unit
       }
     }
     pushHudNow()
+  }
+
+
+  private fun useInteractPointLocked(pointId: String) {
+    val point = world.interactPoints.firstOrNull { it.id == pointId } ?: return
+    when (point.kind) {
+      InteractKind.ELEVATOR_UP -> {
+        player = player.copy(
+          position = Vec3(27f, getGroundHeight(27f, 49f), 49f),
+          velocity = Vec3.ZERO, yawDeg = 270f, posture = PlayerPosture.IDLE,
+        )
+        showToast("Elevador: 5º andar — seu apartamento. Bem-vindo em casa!")
+      }
+      InteractKind.ELEVATOR_DOWN -> {
+        player = player.copy(
+          position = Vec3(4.6f, getGroundHeight(4.6f, 46f), 46f),
+          velocity = Vec3.ZERO, yawDeg = 270f, posture = PlayerPosture.IDLE,
+        )
+        showToast("Elevador: térreo — lobby do Residencial Redland.")
+      }
+      InteractKind.SLEEP_BED -> {
+        player = player.copy(
+          health = 100f,
+          hunger = max(25f, player.hunger - 12f),
+          posture = PlayerPosture.IDLE,
+        )
+        showToast("Você dormiu e salvou o jogo. Vida cheia!")
+      }
+      InteractKind.EAT_TABLE -> {
+        val idx = inventory.indexOfFirst { it.item.weapon == WeaponKind.NONE && it.item.ammoPack == 0 }
+        if (idx < 0) {
+          showToast("Peça um prato com a Dona Cida e coma aqui na mesa.")
+        } else {
+          val entry = inventory[idx]
+          applyConsumptionLocked(entry.item)
+          if (entry.quantity <= 1) inventory.removeAt(idx)
+          else inventory[idx] = entry.copy(quantity = entry.quantity - 1)
+          showToast("Comendo ${entry.item.name} na mesa. (+${entry.item.hungerRestore.toInt()}% Fome)")
+        }
+      }
+      InteractKind.JOB_DESK -> {
+        if (jobStage != 0) {
+          showToast("Beatriz: termine a entrega atual — $jobLabel (R$ $jobReward).")
+        } else {
+          val tasks = listOf(
+            Triple(Vec3(14f, 0f, -33f), 180, "entregar documentos no Mercado Central"),
+            Triple(Vec3(408f, 0f, 6f), 420, "entregar encomenda em Vila Aurora (BR-430 leste)"),
+            Triple(Vec3(6f, 0f, -408f), 420, "entregar encomenda em Porto Alto (BR-430 norte)"),
+            Triple(Vec3(430f, 0f, -6f), 500, "entregar contrato na Prefeitura de Vila Aurora"),
+          )
+          val task = tasks[(elapsedTime.toInt() / 7) % tasks.size]
+          jobStage = 1
+          jobTarget = task.first
+          jobReward = task.second
+          jobLabel = task.third
+          showToast("Beatriz: novo trabalho! Vá ${task.third}. Pagamento R$ ${task.second}.")
+        }
+      }
+    }
+  }
+
+  private fun updateJobLocked() {
+    if (jobStage == 0) return
+    if (player.position.xzDistanceTo(jobTarget) <= 5f) {
+      player = player.copy(cash = player.cash + jobReward)
+      sfx.playCashPurchase()
+      showToast("Entrega concluída! Salário RedCorp: +R$ $jobReward. Volte à empresa para outro trabalho.")
+      jobStage = 0
+      jobReward = 0
+      jobLabel = ""
+    }
   }
 
   fun buyShopItem(item: ShopItem, consumeImmediately: Boolean) {
@@ -762,6 +841,7 @@ class GameSimulation(
           player = player.copy(shootTimer = max(0f, player.shootTimer - dt))
         }
         updatePlayer(dt)
+        updateJobLocked()
         updateVehicles(dt)
         updateNpcs(dt)
         updateTracers(dt)
@@ -1793,6 +1873,13 @@ class GameSimulation(
       val dist = player.position.xzDistanceTo(shop.clerkPosition)
       if (dist <= 4.4f) {
         return ContextualAction.TalkShopClerk(shop.id, shop.name, shop.clerkName)
+      }
+    }
+
+    // Pontos de interacao (elevador, emprego, cama, mesa)
+    for (point in world.interactPoints) {
+      if (player.position.xzDistanceTo(point.position) <= point.radius) {
+        return ContextualAction.UseInteractPoint(point.id, point.label)
       }
     }
 

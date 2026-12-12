@@ -1,6 +1,6 @@
-# Créditos — modelos 3D (REDGOV 2.0)
+# Créditos — modelos 3D (REDGOV 2.1)
 
-As cidades Vila Aurora e Porto Alto usam modelos 3D de packs gratuitos
+Redland, Vila Aurora e Porto Alto usam modelos 3D de packs gratuitos
 licenciados em **CC0 1.0 (domínio público)** — uso comercial permitido,
 sem necessidade de atribuição. Creditamos mesmo assim, por respeito aos autores.
 Os modelos foram convertidos offline para o formato `.rgm` do jogo
@@ -8,10 +8,10 @@ Os modelos foram convertidos offline para o formato `.rgm` do jogo
 
 | Pack | Autor | Licença | Uso no REDGOV |
 | --- | --- | --- | --- |
-| Kit Cidade Low Poly (207 modelos) | kayquer | CC0 1.0 | Casas, lojas, prédios públicos, árvores brasileiras, mobiliário e veículos de Vila Aurora |
+| Kit Cidade Low Poly (207 modelos) | kayquer | CC0 1.0 | Casa, lojas, escritório, hotel, shopping, hospital, universidade, museu, biblioteca, bombeiros, polícia, árvores brasileiras, mobiliário e veículos de Redland e Vila Aurora |
 | Kit Prédios Brasil Low Poly (45 modelos) | kkyqr | CC0 1.0 | Casas brasileiras, padaria, delegacia, escola e ipê de Vila Aurora |
-| City Kit (Commercial) | Kenney (kenney.nl) | CC0 1.0 | Torres comerciais e arranha-céus de Porto Alto |
+| City Kit (Commercial) | Kenney (kenney.nl) | CC0 1.0 | Torres comerciais e arranha-céus de Redland e Porto Alto |
 | City Kit (Suburban) | Kenney (kenney.nl) | CC0 1.0 | Casas e árvores do bairro suburbano de Porto Alto |
 | City Kit (Roads) | Kenney (kenney.nl) | CC0 1.0 | Postes, cones, lixeiras e postes de energia das rodovias |
-| KayKit City Builder Bits | Kay Lousberg | CC0 1.0 | Prédios, carros, bancos, semáforos e caixa d'água de Porto Alto |
+| KayKit City Builder Bits | Kay Lousberg | CC0 1.0 | Prédios, carros dirigíveis/estacionados, bancos, semáforos e caixa d'água de Redland e Porto Alto |
 | Downtown City MegaKit | Quaternius | CC0 1.0 | Prédios downtown detalhados de Porto Alto (simplificados) |

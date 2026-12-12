@@ -188,7 +188,25 @@ sealed class ContextualAction {
   data class TalkShopClerk(val shopId: String, val shopName: String, val clerkName: String) : ContextualAction()
   data class SitOnBench(val benchId: String) : ContextualAction()
   data class StandUpFromBench(val benchId: String) : ContextualAction()
+  data class UseInteractPoint(val pointId: String, val label: String) : ContextualAction()
 }
+
+enum class InteractKind {
+  ELEVATOR_UP,
+  ELEVATOR_DOWN,
+  JOB_DESK,
+  SLEEP_BED,
+  EAT_TABLE,
+}
+
+/** Ponto de interacao do mundo (elevador, emprego, cama, mesa). */
+data class InteractPoint(
+  val id: String,
+  val label: String,
+  val kind: InteractKind,
+  val position: Vec3,
+  val radius: Float = 2.6f,
+)
 
 enum class MaterialKind(val shaderId: Int) {
   MATTE_PLASTER(0),

@@ -1,7 +1,11 @@
 package com.example.game.world
 
+import com.example.engine.math.AABB
 import com.example.engine.math.Vec3
 import com.example.game.model.MaterialKind
+import com.example.game.model.ShopCategory
+import com.example.game.model.ShopDefinition
+import com.example.game.model.ShopItem
 
 /** Declarative placement of a converted .rgm model. Yaw is a multiple of 90. */
 data class ModelPlacement(
@@ -12,6 +16,7 @@ data class ModelPlacement(
   val scale: Float = 1f,
   val chunk: String,
   val collide: Boolean = true,
+  val y: Float = 0f,
 )
 
 data class CityArea(
@@ -36,6 +41,7 @@ fun GhostCityWorld.buildCountryExpansion() {
   val yellowLine = floatArrayOf(0.95f, 0.78f, 0.20f)
   val signGreen = floatArrayOf(0.08f, 0.42f, 0.28f)
   val signPost = floatArrayOf(0.35f, 0.37f, 0.40f)
+  fun darkSign() = floatArrayOf(0.13f, 0.15f, 0.19f)
 
   // Chao do pais inteiro (abaixo do slab de Redland para nao brigar no z)
   addBox(0f, -0.38f, 0f, 1400f, 0.5f, 1400f, grass, MaterialKind.GRASS_FOLIAGE, hasCollider = false, blocksCamera = false)
@@ -257,6 +263,65 @@ fun GhostCityWorld.buildCountryExpansion() {
   place("kay-car-hatchback.rgm", paX - 30.2f, paZ + 22f, "porto-alto", yawDeg = 180f)
   cityAreas += CityArea("Porto Alto", paX - 85f, paX + 85f, paZ - 85f, paZ + 90f)
   cityCenters += Vec3(paX, 0f, paZ)
+
+
+  // ---------- COMIDA FUNCIONAL NAS CIDADES NOVAS (2.1) ----------
+  // Barraca da Vila Aurora na entrada da rodovia (sul da pista, x=408)
+  addBox(408f, 0.55f, 10.5f, 5.5f, 1.1f, 1.1f, floatArrayOf(0.42f, 0.26f, 0.16f), MaterialKind.WOOD_BARK)
+  addBox(408f, 2.7f, 10.5f, 6.5f, 0.22f, 3.2f, floatArrayOf(0.92f, 0.42f, 0.18f), MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
+  for (px in listOf(405.2f, 410.8f)) {
+    addBox(px, 1.35f, 9.2f, 0.18f, 2.7f, 0.18f, signPost, MaterialKind.CAR_METALLIC, hasCollider = false, blocksCamera = false)
+    addBox(px, 1.35f, 11.8f, 0.18f, 2.7f, 0.18f, signPost, MaterialKind.CAR_METALLIC, hasCollider = false, blocksCamera = false)
+  }
+  addBox(408f, 3.25f, 10.5f, 5f, 0.7f, 0.3f, darkSign(), MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
+  addBox(408f, 3.25f, 10.3f, 4.2f, 0.35f, 0.12f, floatArrayOf(1f, 0.62f, 0.2f), MaterialKind.EMISSIVE_NEON, emissive = 0.9f, hasCollider = false, blocksCamera = false)
+  place("kc-banco-praca.rgm", 404f, 7.5f, "vila-aurora", collide = false)
+  place("kc-lixeira.rgm", 412f, 7.5f, "vila-aurora", collide = false)
+  shops += ShopDefinition(
+    id = "shop_vila_aurora",
+    name = "Barraca da Aurora",
+    subtitle = "Comida caseira • Vila Aurora",
+    category = ShopCategory.RESTAURANT,
+    clerkName = "Seu Zé (Barraqueiro)",
+    clerkGreeting = "Chega mais! Pastel frito na hora, caldo de cana e marmita da roça.",
+    doorPosition = Vec3(408f, 0f, 8.5f),
+    clerkPosition = Vec3(408f, 0f, 12.3f),
+    interiorBounds = AABB(404f, 0f, 8f, 412f, 4f, 14f),
+    items = listOf(
+      ShopItem("pastel_aurora", "Pastel de Feira", "Queijo e carne, frito na hora.", 12, 34f, 6f),
+      ShopItem("marmita_roca", "Marmita da Roça", "Arroz, feijão tropeiro, frango caipira e angu.", 22, 62f, 14f),
+      ShopItem("caldo_cana", "Caldo de Cana", "Moído na hora, bem gelado.", 7, 20f, 4f, isDrink = true),
+      ShopItem("pamonha", "Pamonha Doce", "Milho verde com queijo coalho.", 10, 26f, 5f),
+    ),
+  )
+  // Cafe de Porto Alto na entrada da rodovia (leste da pista, z=-408)
+  addBox(10.5f, 0.55f, -408f, 1.1f, 1.1f, 5.5f, floatArrayOf(0.22f, 0.30f, 0.38f), MaterialKind.WOOD_BARK)
+  addBox(10.5f, 2.7f, -408f, 3.2f, 0.22f, 6.5f, floatArrayOf(0.12f, 0.55f, 0.58f), MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
+  for (pz in listOf(-410.8f, -405.2f)) {
+    addBox(9.2f, 1.35f, pz, 0.18f, 2.7f, 0.18f, signPost, MaterialKind.CAR_METALLIC, hasCollider = false, blocksCamera = false)
+    addBox(11.8f, 1.35f, pz, 0.18f, 2.7f, 0.18f, signPost, MaterialKind.CAR_METALLIC, hasCollider = false, blocksCamera = false)
+  }
+  addBox(10.5f, 3.25f, -408f, 0.3f, 0.7f, 5f, darkSign(), MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
+  addBox(10.3f, 3.25f, -408f, 0.12f, 0.35f, 4.2f, floatArrayOf(0.3f, 0.9f, 0.9f), MaterialKind.EMISSIVE_NEON, emissive = 0.9f, hasCollider = false, blocksCamera = false)
+  place("kay-bench.rgm", 7.5f, -404f, "porto-alto", yawDeg = 90f, collide = false)
+  place("kay-trash.rgm", 7.5f, -412f, "porto-alto", collide = false)
+  shops += ShopDefinition(
+    id = "shop_porto_alto",
+    name = "Café Porto Alto",
+    subtitle = "Café & lanches • Porto Alto",
+    category = ShopCategory.DRINKS,
+    clerkName = "Lívia (Barista)",
+    clerkGreeting = "Oi! Café especial, croissant e sanduíche natural para a viagem.",
+    doorPosition = Vec3(8.5f, 0f, -408f),
+    clerkPosition = Vec3(12.3f, 0f, -408f),
+    interiorBounds = AABB(8f, 0f, -412f, 14f, 4f, -404f),
+    items = listOf(
+      ShopItem("cafe_especial", "Café Especial", "Grãos selecionados, coado na hora.", 11, 24f, 6f, isDrink = true),
+      ShopItem("croissant", "Croissant de Queijo", "Folhado dourado e crocante.", 14, 32f, 6f),
+      ShopItem("sanduiche_porto", "Sanduíche Porto Alto", "Peito de peru, queijo branco e rúcula.", 17, 40f, 8f),
+      ShopItem("suco_verde", "Suco Verde Detox", "Couve, maçã e gengibre.", 13, 26f, 10f, isDrink = true),
+    ),
+  )
 
   // Areas das rodovias (depois das cidades: cidade tem prioridade)
   cityAreas += CityArea("Rodovia Aurora • BR-430", 150f, 350f, -16f, 16f)
