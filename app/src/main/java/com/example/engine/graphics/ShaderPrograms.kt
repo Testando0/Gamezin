@@ -88,9 +88,9 @@ void main() {
             if (w.x > 0.16 && w.x < 0.84 && w.y > 0.20 && w.y < 0.82) {
                 float mullion = step(abs(w.x - 0.5), 0.035);
                 float cellHashF = fract((floor(vWorldPos.x + vWorldPos.z) * 7.0 + floor(vWorldPos.y) * 13.0) * 0.37);
-                vec3 glass = mix(vec3(0.20, 0.56, 0.78), vec3(0.98, 0.82, 0.58), step(0.82, cellHashF));
+                vec3 glass = mix(vec3(0.30, 0.44, 0.64), vec3(0.98, 0.72, 0.42), step(0.45, cellHashF));
                 albedo = mix(glass, albedo * 0.55, mullion);
-                emissive = max(emissive, step(0.88, cellHashF) * 0.18);
+                emissive = max(emissive, step(0.55, cellHashF) * 0.32);
             } else if (frameEdge > 0.0) {
                 albedo *= 0.82;
             }
@@ -113,25 +113,25 @@ void main() {
         vec2 t = fract(vWorldPos.xz * 0.85);
         float seam = step(0.94, t.x) + step(0.94, t.y);
         albedo *= (1.0 - min(seam, 1.0) * 0.08);
-        // Calcadao em ondas azul-marinho sobre areia clara (so no chao da praca/calcadas)
+        // Calcadao em ondas estilo Rio (so no chao da praca/calcadas)
         if (N.y > 0.9 && vWorldPos.y < 0.30) {
-            float waveBand = sin(vWorldPos.x * 1.15 + sin(vWorldPos.z * 0.65) * 1.7);
-            float band = smoothstep(0.05, 0.55, waveBand);
-            albedo = mix(mix(albedo, vec3(0.93, 0.89, 0.77), 0.65), vec3(0.05, 0.14, 0.32), band * 0.88);
+            float wave = sin(vWorldPos.x * 0.85 + sin(vWorldPos.z * 0.50) * 1.7);
+            float band = smoothstep(0.25, 0.75, wave);
+            albedo = mix(albedo, vec3(0.16, 0.20, 0.30), band * 0.55);
         }
     }
 
     float hemi = N.y * 0.5 + 0.5;
-    vec3 ambient = mix(vec3(0.62, 0.56, 0.42), vec3(0.42, 0.76, 0.92), hemi) * 0.50 * albedo;
+    vec3 ambient = mix(vec3(0.34, 0.26, 0.21), vec3(0.48, 0.60, 0.88), hemi) * 0.50 * albedo;
     // Wrap lighting: volume suave em vez de face chapada (anti-2D)
     float diff = clamp((dot(N, uSunDir) + 0.45) / 1.45, 0.0, 1.0);
     diff *= diff;
     // AO falso perto do chao e em faces viradas para baixo
     float ao = mix(0.72, 1.0, clamp(vWorldPos.y / 2.2, 0.0, 1.0)) * mix(0.80, 1.0, hemi);
-    vec3 lit = (ambient + diff * albedo * vec3(1.05, 0.98, 0.86)) * ao + albedo * emissive;
-    // Grade viva tropical de dia claro, leve empurrao turquesa
+    vec3 lit = (ambient + diff * albedo * vec3(1.08, 0.74, 0.48)) * ao + albedo * emissive;
+    // Grade quente/saturada estilo Rio Rise
     float luma = dot(lit, vec3(0.299, 0.587, 0.114));
-    lit = mix(vec3(luma), lit, 1.22) * vec3(0.97, 1.03, 1.04);
+    lit = mix(vec3(luma), lit, 1.16) * vec3(1.04, 0.99, 0.94);
 
     fragColor = vec4(mix(lit, uFogColor, vFogFactor), 1.0);
 }
@@ -145,10 +145,10 @@ out vec4 fragColor;
 void main() {
     vec3 dir = normalize(vDir);
     float h = clamp(dir.y, 0.0, 1.0);
-    vec3 sky = mix(vec3(0.84, 0.95, 0.95), vec3(0.08, 0.52, 0.86), sqrt(h));
-    sky = mix(sky, vec3(0.97, 0.97, 0.89), (1.0 - h) * (1.0 - h) * 0.28);
+    vec3 sky = mix(vec3(0.98, 0.62, 0.42), vec3(0.20, 0.34, 0.68), sqrt(h));
+    sky = mix(sky, vec3(0.96, 0.48, 0.52), (1.0 - h) * (1.0 - h) * 0.45);
     float sunDot = max(dot(dir, uSunDir), 0.0);
-    sky += vec3(1.0, 0.97, 0.86) * (sunDot * sunDot * sunDot * sunDot * sunDot * 0.42);
+    sky += vec3(1.0, 0.62, 0.34) * (sunDot * sunDot * sunDot * 0.55);
     fragColor = vec4(sky, 1.0);
 }
 """
@@ -228,12 +228,12 @@ out vec4 fragColor;
 
 vec3 sampleProceduralSky(vec3 dir) {
     float h = clamp(dir.y, -0.2, 1.0);
-    vec3 zenith = vec3(0.08, 0.52, 0.86);
-    vec3 horizon = vec3(0.84, 0.95, 0.95);
-    vec3 ground = vec3(0.72, 0.66, 0.52);
+    vec3 zenith = vec3(0.20, 0.34, 0.68);
+    vec3 horizon = vec3(0.98, 0.62, 0.42);
+    vec3 ground = vec3(0.36, 0.27, 0.22);
     vec3 sky = h >= 0.0 ? mix(horizon, zenith, pow(h, 0.65)) : mix(horizon, ground, clamp(-h * 3.0, 0.0, 1.0));
-    float sunDisc = pow(max(dot(dir, normalize(uSunDir)), 0.0), 64.0);
-    return sky + vec3(1.0, 0.97, 0.86) * sunDisc * 1.0;
+    float sunDisc = pow(max(dot(dir, normalize(uSunDir)), 0.0), 48.0);
+    return sky + vec3(1.0, 0.62, 0.34) * sunDisc * 1.2;
 }
 
 float calcShadow(vec4 lightSpacePos, vec3 normal) {
@@ -278,14 +278,14 @@ void main() {
             bool inWindow = (wx > 0.18 && wx < 0.82) && (wy > 0.22 && wy < 0.78) && (vWorldPos.y > 4.2);
             if (inWindow) {
                 float cellHash = fract(sin(dot(floor(vec2(vWorldPos.x + vWorldPos.z, vWorldPos.y * 0.34)), vec2(27.1, 61.7))) * 9143.2);
-                vec3 glassCol = mix(vec3(0.20, 0.56, 0.78), vec3(0.98, 0.82, 0.58), step(0.82, cellHash));
+                vec3 glassCol = mix(vec3(0.30, 0.45, 0.68), vec3(1.0, 0.72, 0.42), step(0.45, cellHash));
                 // Caixilho central + reflexo diagonal no vidro
                 float mullion = step(abs(wx - 0.5), 0.03) + step(abs(wy - 0.5), 0.025);
                 float streak = smoothstep(0.42, 0.5, wx + wy * 0.6) * smoothstep(0.78, 0.62, wx + wy * 0.6);
-                glassCol += vec3(0.30, 0.48, 0.55) * streak * (1.0 - step(0.82, cellHash));
+                glassCol += vec3(0.35, 0.42, 0.50) * streak * (1.0 - step(0.45, cellHash));
                 albedo = mix(glassCol, albedo * 0.45, clamp(mullion, 0.0, 1.0));
                 roughness = 0.12;
-                emissiveBoost = max(emissiveBoost, step(0.88, cellHash) * 0.20);
+                emissiveBoost = max(emissiveBoost, step(0.55, cellHash) * 0.45);
             } else {
                 float seam = step(0.94, wy);
                 float balcony = step(wy, 0.10);
@@ -314,9 +314,9 @@ void main() {
         float checker = mod(floor(tileUv.x) + floor(tileUv.y), 2.0);
         albedo = albedo * (0.96 + 0.04 * checker) * (1.0 - clamp(border, 0.0, 1.0) * 0.10);
         if (N.y > 0.9 && vWorldPos.y < 0.30) {
-            float waveBand = sin(vWorldPos.x * 1.15 + sin(vWorldPos.z * 0.65) * 1.7);
-            float band = smoothstep(0.05, 0.55, waveBand);
-            albedo = mix(mix(albedo, vec3(0.93, 0.89, 0.77), 0.65), vec3(0.05, 0.14, 0.32), band * 0.88);
+            float wave = sin(vWorldPos.x * 0.85 + sin(vWorldPos.z * 0.50) * 1.7);
+            float band = smoothstep(0.20, 0.80, wave);
+            albedo = mix(albedo, vec3(0.15, 0.19, 0.30), band * 0.60);
         }
         roughness = 0.50;
     } else if (matKind == 8) {
@@ -335,14 +335,14 @@ void main() {
         }
     }
 
-    vec3 skyAmb = vec3(0.42, 0.76, 0.92);
-    vec3 groundAmb = vec3(0.66, 0.58, 0.42);
+    vec3 skyAmb = vec3(0.46, 0.58, 0.86);
+    vec3 groundAmb = vec3(0.38, 0.28, 0.22);
     float hemi = N.y * 0.5 + 0.5;
     float ambIntensity = (uEnhancedAmbient == 1) ? 0.52 : 0.44;
     vec3 ambient = mix(groundAmb, skyAmb, hemi) * ambIntensity * albedo;
 
     float diff = max(dot(N, L), 0.0);
-    vec3 sunColor = vec3(1.08, 1.00, 0.88) * 1.12;
+    vec3 sunColor = vec3(1.05, 0.72, 0.47) * 1.18;
 
     float shadow = 0.0;
     if (uUseDynamicShadows == 1 && diff > 0.01) {
@@ -369,8 +369,8 @@ void main() {
         : 0.0;
     float ao = mix(0.74, 1.0, clamp(vWorldPos.y / 2.4, 0.0, 1.0));
     vec3 litColor = (ambient + (1.0 - shadow) * (diff * albedo * sunColor + spec * sunColor)) * ao
-        + reflectionTerm + vec3(0.55, 0.85, 0.95) * rim
-        + vec3(0.70, 0.92, 0.98) * clearcoat;
+        + reflectionTerm + vec3(1.0, 0.62, 0.38) * rim
+        + vec3(0.75, 0.82, 0.95) * clearcoat;
     litColor += albedo * emissiveBoost;
 
     float dist = length(uCameraPos - vWorldPos);
@@ -482,21 +482,21 @@ float noise(vec2 p) {
 void main() {
     vec3 dir = normalize(vDir);
     float h = clamp(dir.y, 0.0, 1.0);
-    vec3 zenith = vec3(0.08, 0.52, 0.86);
-    vec3 horizon = vec3(0.84, 0.95, 0.95);
+    vec3 zenith = vec3(0.18, 0.32, 0.66);
+    vec3 horizon = vec3(0.98, 0.62, 0.42);
     vec3 sky = mix(horizon, zenith, pow(h, 0.55));
-    sky = mix(sky, vec3(0.97, 0.97, 0.89), (1.0 - h) * (1.0 - h) * 0.28);
+    sky = mix(sky, vec3(0.94, 0.46, 0.54), (1.0 - h) * (1.0 - h) * 0.42);
 
     if (dir.y > 0.03) {
         vec2 cloudUv = dir.xz / (dir.y + 0.25) * 1.4 + vec2(uTime * 0.008, uTime * 0.003);
         float n = noise(cloudUv * 2.2) * 0.65 + noise(cloudUv * 4.5) * 0.35;
         float cloud = smoothstep(0.56, 0.80, n) * smoothstep(0.03, 0.22, dir.y);
-        sky = mix(sky, vec3(1.0, 1.0, 0.99), cloud * 0.55);
+        sky = mix(sky, vec3(1.0, 0.78, 0.70), cloud * 0.50);
     }
 
     float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
-    sky += vec3(1.0, 0.97, 0.86) * pow(sunDot, 48.0) * 0.55;
-    sky += vec3(1.0, 0.99, 0.92) * smoothstep(0.996, 0.9992, sunDot) * 1.0;
+    sky += vec3(1.0, 0.60, 0.32) * pow(sunDot, 18.0) * 0.65;
+    sky += vec3(1.0, 0.82, 0.58) * smoothstep(0.996, 0.9992, sunDot) * 1.0;
 
     fragColor = vec4(sky, 1.0);
 }
@@ -619,15 +619,15 @@ void main() {
             if (d > 0.995) shaft += 1.0;
         }
         float radialFade = clamp(1.0 - length(vUv - uSunScreenPos) * 0.85, 0.0, 1.0);
-        color += vec3(1.0, 0.98, 0.90) * (shaft / 6.0) * radialFade * uSunVisible * 0.14;
+        color += vec3(1.0, 0.72, 0.48) * (shaft / 6.0) * radialFade * uSunVisible * 0.18;
     }
 
     float gradeLuma = dot(color, vec3(0.299, 0.587, 0.114));
-    color = mix(vec3(gradeLuma), color, 1.24);
-    color = (color - 0.5) * 1.04 + 0.5;
-    color *= vec3(0.96, 1.03, 1.05);
+    color = mix(vec3(gradeLuma), color, 1.18);
+    color = (color - 0.5) * 1.06 + 0.5;
+    color *= vec3(1.05, 0.99, 0.93);
     float vignette = 1.0 - smoothstep(0.45, 1.25, length(vUv - 0.5) * 1.6);
-    color *= (0.94 + 0.06 * vignette);
+    color *= (0.88 + 0.12 * vignette);
 
     fragColor = vec4(clamp(color, 0.0, 1.0), 1.0);
 }

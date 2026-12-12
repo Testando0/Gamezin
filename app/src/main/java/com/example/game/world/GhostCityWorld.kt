@@ -34,7 +34,6 @@ class GhostCityWorld {
     buildPerimeterSkylineAndShops()
     buildPropsTreesAndLamps()
     buildRedlandExpansion()
-    buildFavelaHouses()
     buildRioPalmsAndUmbrellas()
     buildGreaterRedland()
   }
@@ -84,12 +83,12 @@ class GhostCityWorld {
   }
 
   private fun buildGroundAndStreets() {
-    val asphalt = floatArrayOf(0.34f, 0.38f, 0.42f)
-    val sidewalk = floatArrayOf(0.88f, 0.80f, 0.64f)
+    val asphalt = floatArrayOf(0.18f, 0.20f, 0.23f)
+    val sidewalk = floatArrayOf(0.56f, 0.58f, 0.62f)
     val whiteLine = floatArrayOf(0.90f, 0.91f, 0.93f)
 
     // Base city ground slab: cidade grande (-180..180), grama ao redor do asfalto
-    addBox(0f, -0.30f, 0f, 360f, 0.5f, 360f, floatArrayOf(0.22f, 0.72f, 0.34f), MaterialKind.GRASS_FOLIAGE, hasCollider = false, blocksCamera = false)
+    addBox(0f, -0.30f, 0f, 360f, 0.5f, 360f, floatArrayOf(0.30f, 0.50f, 0.30f), MaterialKind.GRASS_FOLIAGE, hasCollider = false, blocksCamera = false)
     addBox(0f, -0.25f, 0f, 300f, 0.5f, 300f, asphalt, MaterialKind.ASPHALT_ROAD, hasCollider = false, blocksCamera = false)
 
     // Outer sidewalk ring around the plaza road (inner edge 34.5, outer 66)
@@ -107,19 +106,6 @@ class GhostCityWorld {
       addBox(29.5f, 0.015f, p, 0.22f, 0.02f, 2.2f, whiteLine, MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
     }
 
-    // Calcadao Rio: bordas teal/amarelas na calcada do anel interno (sem colisor,
-    // faixa pintada no chao; passa rente as portas sem bloquear a passagem)
-    val tealStrip = floatArrayOf(0.05f, 0.62f, 0.66f)
-    val yellowStrip = floatArrayOf(0.97f, 0.80f, 0.28f)
-    addBox(0f, 0.105f, -34.0f, 68.5f, 0.03f, 0.5f, tealStrip, MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
-    addBox(0f, 0.105f, 34.0f, 68.5f, 0.03f, 0.5f, tealStrip, MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
-    addBox(-34.0f, 0.105f, 0f, 0.5f, 0.03f, 68.5f, tealStrip, MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
-    addBox(34.0f, 0.105f, 0f, 0.5f, 0.03f, 68.5f, tealStrip, MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
-    addBox(0f, 0.105f, -34.8f, 69.5f, 0.03f, 0.4f, yellowStrip, MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
-    addBox(0f, 0.105f, 34.8f, 69.5f, 0.03f, 0.4f, yellowStrip, MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
-    addBox(-34.8f, 0.105f, 0f, 0.4f, 0.03f, 69.5f, yellowStrip, MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
-    addBox(34.8f, 0.105f, 0f, 0.4f, 0.03f, 69.5f, yellowStrip, MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
-
     // Zebra crosswalks connecting Central Plaza to outer sidewalks
     for (s in -2..2) {
       val off = s * 1.1f
@@ -135,11 +121,11 @@ class GhostCityWorld {
   }
 
   private fun buildCentralPlazaAndMonument() {
-    val grass = floatArrayOf(0.24f, 0.74f, 0.36f)
-    val grassBorder = floatArrayOf(0.92f, 0.84f, 0.66f)
-    val plazaCurb = floatArrayOf(0.90f, 0.82f, 0.66f)
-    val walkwayTile = floatArrayOf(0.96f, 0.92f, 0.82f)
-    val patioInlay = floatArrayOf(0.62f, 0.86f, 0.84f)
+    val grass = floatArrayOf(0.32f, 0.56f, 0.31f)
+    val grassBorder = floatArrayOf(0.74f, 0.76f, 0.79f)
+    val plazaCurb = floatArrayOf(0.68f, 0.70f, 0.73f)
+    val walkwayTile = floatArrayOf(0.87f, 0.88f, 0.90f)
+    val patioInlay = floatArrayOf(0.76f, 0.78f, 0.82f)
     val burgundy = floatArrayOf(0.26f, 0.09f, 0.16f)
     val darkSign = floatArrayOf(0.10f, 0.04f, 0.07f)
     val pinkGlow = floatArrayOf(1.00f, 0.38f, 0.68f)
@@ -164,12 +150,6 @@ class GhostCityWorld {
     // Central Marble Promenade & East-West Cross Avenue (meeting at Chafariz z = 3.8)
     addBox(0f, 0.115f, 0f, 7.6f, 0.08f, 49.0f, walkwayTile, MaterialKind.PLAZA_TILE, hasCollider = false, blocksCamera = false)
     addBox(0f, 0.115f, 3.8f, 49.0f, 0.08f, 6.4f, walkwayTile, MaterialKind.PLAZA_TILE, hasCollider = false, blocksCamera = false)
-
-    // Faixas do calcadao nas bordas da promenade (teal / amarelo areia, sem colisor)
-    addBox(-4.05f, 0.165f, 0f, 0.45f, 0.03f, 44f, floatArrayOf(0.05f, 0.62f, 0.66f), MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
-    addBox(4.05f, 0.165f, 0f, 0.45f, 0.03f, 44f, floatArrayOf(0.05f, 0.62f, 0.66f), MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
-    addBox(0f, 0.165f, 0.5f, 44f, 0.03f, 0.45f, floatArrayOf(0.97f, 0.80f, 0.28f), MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
-    addBox(0f, 0.165f, 7.1f, 44f, 0.03f, 0.45f, floatArrayOf(0.97f, 0.80f, 0.28f), MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
 
     // Fountain Rotunda Court around (0, 3.8)
     addBox(0f, 0.12f, 3.8f, 14.2f, 0.08f, 14.2f, patioInlay, MaterialKind.PLAZA_TILE, hasCollider = false, blocksCamera = false)
@@ -196,9 +176,6 @@ class GhostCityWorld {
     addBox(0f, 0.62f, fz, 0.95f, 0.68f, 0.95f, marbleTop, MaterialKind.PLAZA_TILE, hasCollider = false, blocksCamera = false)
     addBox(0f, 0.92f, fz, 2.20f, 0.16f, 2.20f, marbleTop, MaterialKind.PLAZA_TILE, hasCollider = false, blocksCamera = false)
     addBox(0f, 1.15f, fz, 0.48f, 0.45f, 0.48f, marbleTop, MaterialKind.PLAZA_TILE, hasCollider = false, blocksCamera = false)
-    // Agua turquesa viva da bacia (disco em losango sobre a pedra) + tigela superior
-    addBox(0f, 0.57f, fz, 4.35f, 0.06f, 4.35f, floatArrayOf(0.10f, 0.75f, 0.82f), MaterialKind.GLASS_STOREFRONT, yawDeg = 45f, emissive = 0.35f, hasCollider = false, blocksCamera = false)
-    addBox(0f, 1.02f, fz, 1.80f, 0.05f, 1.80f, floatArrayOf(0.10f, 0.75f, 0.82f), MaterialKind.GLASS_STOREFRONT, emissive = 0.35f, hasCollider = false, blocksCamera = false)
     // Soft glowing underwater rim accent
     addBox(0f, 0.32f, fz, 1.4f, 0.08f, 1.4f, floatArrayOf(0.32f, 0.86f, 1.0f), MaterialKind.EMISSIVE_NEON, emissive = 0.65f, hasCollider = false, blocksCamera = false)
     solidColliders.add(AABB(-2.95f, 0f, fz - 2.95f, 2.95f, 1.5f, fz + 2.95f))
@@ -233,14 +210,11 @@ class GhostCityWorld {
   }
 
   private fun buildPerimeterSkylineAndShops() {
-    val terracotta = floatArrayOf(0.98f, 0.62f, 0.52f)
-    val sandyYellow = floatArrayOf(0.98f, 0.85f, 0.55f)
-    val skyBlueTower = floatArrayOf(0.55f, 0.80f, 0.95f)
-    val warmCream = floatArrayOf(0.98f, 0.94f, 0.84f)
-    val pinkPastel = floatArrayOf(0.98f, 0.72f, 0.80f)
-    val mintPastel = floatArrayOf(0.62f, 0.90f, 0.74f)
-    val lilacPastel = floatArrayOf(0.82f, 0.74f, 0.96f)
-    val darkAwning = floatArrayOf(0.05f, 0.42f, 0.45f) // toldos verde-petroleo
+    val terracotta = floatArrayOf(0.84f, 0.55f, 0.42f)
+    val sandyYellow = floatArrayOf(0.86f, 0.75f, 0.52f)
+    val skyBlueTower = floatArrayOf(0.56f, 0.68f, 0.79f)
+    val warmCream = floatArrayOf(0.88f, 0.84f, 0.76f)
+    val darkAwning = floatArrayOf(0.13f, 0.15f, 0.19f)
     val interiorFloor = floatArrayOf(0.76f, 0.74f, 0.70f)
     val interiorWall = floatArrayOf(0.91f, 0.88f, 0.83f)
     val woodCounter = floatArrayOf(0.42f, 0.26f, 0.16f)
@@ -317,7 +291,7 @@ class GhostCityWorld {
     buildAccessibleShopWestFacing(
       frontX = -35f,
       centerZ = 0f,
-      towerColor = pinkPastel,
+      towerColor = warmCream,
       towerHeight = 19f,
       accentColor = floatArrayOf(0.88f, 0.32f, 0.82f),
       floorColor = interiorFloor,
@@ -346,24 +320,24 @@ class GhostCityWorld {
 
     // --- ADDITIONAL SKYLINE BLOCKS AROUND THE PLAZA (East, South, Corners) ---
     // North-West & North-East corner towers
-    addBox(-34f, 11f, -43f, 14f, 22f, 12f, warmCream, MaterialKind.BUILDING_WINDOWS)
-    addBox(34f, 12.5f, -43f, 14f, 25f, 12f, pinkPastel, MaterialKind.BUILDING_WINDOWS)
+    addBox(-34f, 11f, -43f, 14f, 22f, 12f, skyBlueTower, MaterialKind.BUILDING_WINDOWS)
+    addBox(34f, 12.5f, -43f, 14f, 25f, 12f, terracotta, MaterialKind.BUILDING_WINDOWS)
 
     // West side flanking buildings (around Açaí shop)
-    addBox(-42f, 9f, -18f, 12f, 18f, 16f, mintPastel, MaterialKind.BUILDING_WINDOWS)
+    addBox(-42f, 9f, -18f, 12f, 18f, 16f, terracotta, MaterialKind.BUILDING_WINDOWS)
     addBox(-42f, 10.5f, 18f, 12f, 21f, 16f, sandyYellow, MaterialKind.BUILDING_WINDOWS)
     addBox(-36f, 2.0f, 18f, 0.3f, 0.7f, 8f, darkAwning, MaterialKind.MATTE_PLASTER, hasCollider = false) // "GARAGEM" awning
 
     // East side skyline ("FARMÁCIA" & "CAFÉ" facades like in screenshot)
-    addBox(42f, 9.5f, -15f, 12f, 19f, 18f, lilacPastel, MaterialKind.BUILDING_WINDOWS)
+    addBox(42f, 9.5f, -15f, 12f, 19f, 18f, warmCream, MaterialKind.BUILDING_WINDOWS)
     addBox(42f, 11f, 12f, 12f, 22f, 20f, skyBlueTower, MaterialKind.BUILDING_WINDOWS)
     addBox(36f, 3.6f, -15f, 1.2f, 0.5f, 14f, darkAwning, MaterialKind.MATTE_PLASTER, hasCollider = false)
     addBox(36f, 3.6f, 12f, 1.2f, 0.5f, 16f, darkAwning, MaterialKind.MATTE_PLASTER, hasCollider = false)
 
     // South side skyline (behind player spawn)
-    addBox(-22f, 10f, 44f, 18f, 20f, 12f, mintPastel, MaterialKind.BUILDING_WINDOWS)
+    addBox(-22f, 10f, 44f, 18f, 20f, 12f, sandyYellow, MaterialKind.BUILDING_WINDOWS)
     addBox(0f, 12f, 46f, 16f, 24f, 12f, terracotta, MaterialKind.BUILDING_WINDOWS)
-    addBox(22f, 9.5f, 44f, 18f, 19f, 12f, pinkPastel, MaterialKind.BUILDING_WINDOWS)
+    addBox(22f, 9.5f, 44f, 18f, 19f, 12f, skyBlueTower, MaterialKind.BUILDING_WINDOWS)
   }
 
   private fun buildAccessibleShopNorthFacing(
@@ -551,20 +525,17 @@ class GhostCityWorld {
    * pela Avenida Redland, um segundo anel viário em volta da cidade.
    */
   private fun buildRedlandExpansion() {
-    val asphalt = floatArrayOf(0.34f, 0.38f, 0.42f)
+    val asphalt = floatArrayOf(0.18f, 0.20f, 0.23f)
     val whiteLine = floatArrayOf(0.90f, 0.91f, 0.93f)
     val redDeck = floatArrayOf(0.55f, 0.12f, 0.18f)
     val redNeon = floatArrayOf(1.00f, 0.15f, 0.25f)
-    val rockDark = floatArrayOf(0.62f, 0.52f, 0.44f)
-    val rockTop = floatArrayOf(0.26f, 0.72f, 0.36f)
-    val terracotta = floatArrayOf(0.98f, 0.62f, 0.52f)
-    val sandyYellow = floatArrayOf(0.98f, 0.85f, 0.55f)
-    val skyBlueTower = floatArrayOf(0.55f, 0.80f, 0.95f)
-    val warmCream = floatArrayOf(0.98f, 0.94f, 0.84f)
-    val pinkPastel = floatArrayOf(0.98f, 0.72f, 0.80f)
-    val mintPastel = floatArrayOf(0.62f, 0.90f, 0.74f)
-    val lilacPastel = floatArrayOf(0.82f, 0.74f, 0.96f)
-    val darkAwning = floatArrayOf(0.05f, 0.42f, 0.45f) // toldos verde-petroleo
+    val rockDark = floatArrayOf(0.32f, 0.30f, 0.36f)
+    val rockTop = floatArrayOf(0.38f, 0.55f, 0.34f)
+    val terracotta = floatArrayOf(0.84f, 0.55f, 0.42f)
+    val sandyYellow = floatArrayOf(0.86f, 0.75f, 0.52f)
+    val skyBlueTower = floatArrayOf(0.56f, 0.68f, 0.79f)
+    val warmCream = floatArrayOf(0.88f, 0.84f, 0.76f)
+    val darkAwning = floatArrayOf(0.13f, 0.15f, 0.19f)
 
     // --- AVENIDA REDLAND: segundo anel viário (raio ~55) ---
     addBox(0f, 0.012f, -55f, 124f, 0.02f, 6f, asphalt, MaterialKind.ASPHALT_ROAD, hasCollider = false, blocksCamera = false)
@@ -599,15 +570,15 @@ class GhostCityWorld {
     // --- NOVOS BAIRROS: torres no anel externo ---
     addBox(-70f, 14f, -70f, 16f, 28f, 14f, terracotta, MaterialKind.BUILDING_WINDOWS) // Bairro Alto NW
     addBox(72f, 12f, -38f, 14f, 24f, 16f, skyBlueTower, MaterialKind.BUILDING_WINDOWS) // Bairro Alto NE
-    addBox(72f, 13f, 10f, 12f, 26f, 14f, pinkPastel, MaterialKind.BUILDING_WINDOWS) // Leste
-    addBox(-72f, 12f, -10f, 12f, 24f, 14f, mintPastel, MaterialKind.BUILDING_WINDOWS) // Oeste
+    addBox(72f, 13f, 10f, 12f, 26f, 14f, terracotta, MaterialKind.BUILDING_WINDOWS) // Leste
+    addBox(-72f, 12f, -10f, 12f, 24f, 14f, skyBlueTower, MaterialKind.BUILDING_WINDOWS) // Oeste
     addBox(70f, 11f, 40f, 18f, 22f, 14f, warmCream, MaterialKind.BUILDING_WINDOWS) // Vila Sul SE
     addBox(-70f, 10f, 40f, 16f, 20f, 16f, sandyYellow, MaterialKind.BUILDING_WINDOWS) // Vila Sul SW
-    addBox(-70f, 7f, 70f, 14f, 14f, 12f, lilacPastel, MaterialKind.BUILDING_WINDOWS) // Sul-Oeste
+    addBox(-70f, 7f, 70f, 14f, 14f, 12f, terracotta, MaterialKind.BUILDING_WINDOWS) // Sul-Oeste
     addBox(70f, 8f, 72f, 14f, 16f, 12f, skyBlueTower, MaterialKind.BUILDING_WINDOWS) // Sul-Leste
 
     // --- PARQUE REDLAND (sudeste): gramado, árvores e bancos ---
-    val parkGrass = floatArrayOf(0.24f, 0.74f, 0.36f)
+    val parkGrass = floatArrayOf(0.32f, 0.56f, 0.31f)
     addBox(48f, 0.08f, 48f, 20f, 0.08f, 20f, parkGrass, MaterialKind.GRASS_FOLIAGE, hasCollider = false, blocksCamera = false)
     addDetailedBench(44f, 42f, 180f)
     addDetailedBench(52f, 54f, 0f)
@@ -647,77 +618,6 @@ class GhostCityWorld {
     )
   }
 
-
-  /**
-   * Casinhas coloridas empilhadas nos terraços do Morro Redland (1.6.0),
-   * criação original estilo favela carioca: faces sul e oeste (visíveis da
-   * cidade) cheias, algumas a leste/norte. Só decoração, sem colisor e sem
-   * bloquear a câmera, para nunca prender o jogador. Não cobre o letreiro
-   * (z = -79) nem os pilares (x = 58/74, z = -79): a fileira norte fica no
-   * segundo terraço (z = -75). Tamanhos determinísticos por índice.
-   * Terraços: topo y=2.0 (30x30), y=3.4 (22x22) e y=4.7 (14x14), centro 66,-66.
-   */
-  private fun buildFavelaHouses() {
-    val houseColors = listOf(
-      floatArrayOf(0.96f, 0.45f, 0.68f), // rosa
-      floatArrayOf(0.98f, 0.82f, 0.25f), // amarelo
-      floatArrayOf(0.15f, 0.78f, 0.78f), // turquesa
-      floatArrayOf(0.98f, 0.55f, 0.25f), // laranja
-      floatArrayOf(0.72f, 0.55f, 0.95f), // lilas
-      floatArrayOf(0.45f, 0.88f, 0.62f), // menta
-      floatArrayOf(0.98f, 0.50f, 0.42f), // coral
-      floatArrayOf(0.35f, 0.62f, 0.96f), // azul
-    )
-    val roofColors = listOf(
-      floatArrayOf(0.96f, 0.93f, 0.86f),
-      floatArrayOf(0.92f, 0.84f, 0.70f),
-      floatArrayOf(0.88f, 0.88f, 0.90f),
-    )
-    val warmWindow = floatArrayOf(1.00f, 0.78f, 0.45f)
-    val glassWindow = floatArrayOf(0.62f, 0.86f, 0.96f)
-
-    // face: 0 = sul (+Z), 1 = oeste (-X), 2 = leste (+X), 3 = norte (-Z)
-    fun house(cx: Float, baseY: Float, cz: Float, face: Int, seed: Int) {
-      val w = 2.7f + (seed % 3) * 0.35f
-      val d = 2.5f + (seed % 2) * 0.3f
-      val h = 1.9f + ((seed * 7) % 4) * 0.28f
-      val sx = if (face == 0 || face == 3) w else d
-      val sz = if (face == 0 || face == 3) d else w
-      val color = houseColors[(seed * 3 + face) % houseColors.size]
-      addBox(cx, baseY + h * 0.5f, cz, sx, h, sz, color, MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
-      // Telhado plano claro com leve beiral
-      addBox(cx, baseY + h + 0.08f, cz, sx + 0.24f, 0.16f, sz + 0.24f, roofColors[seed % roofColors.size], MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
-      // Janelinha frontal: vidro azul de dia, algumas quentes acesas
-      val warm = seed % 3 == 0
-      val winColor = if (warm) warmWindow else glassWindow
-      val winMaterial = if (warm) MaterialKind.EMISSIVE_NEON else MaterialKind.GLASS_STOREFRONT
-      val winEmissive = if (warm) 0.5f else 0.08f
-      val winY = baseY + h * 0.58f
-      when (face) {
-        0 -> addBox(cx, winY, cz + sz * 0.5f + 0.04f, 0.85f, 0.75f, 0.08f, winColor, winMaterial, emissive = winEmissive, hasCollider = false, blocksCamera = false)
-        3 -> addBox(cx, winY, cz - sz * 0.5f - 0.04f, 0.85f, 0.75f, 0.08f, winColor, winMaterial, emissive = winEmissive, hasCollider = false, blocksCamera = false)
-        1 -> addBox(cx - sx * 0.5f - 0.04f, winY, cz, 0.08f, 0.75f, 0.85f, winColor, winMaterial, emissive = winEmissive, hasCollider = false, blocksCamera = false)
-        else -> addBox(cx + sx * 0.5f + 0.04f, winY, cz, 0.08f, 0.75f, 0.85f, winColor, winMaterial, emissive = winEmissive, hasCollider = false, blocksCamera = false)
-      }
-    }
-
-    var seed = 0
-    // Primeiro terraço (topo y=2.0): sul e oeste cheios, leste esparso
-    for (x in listOf(53.5f, 57f, 60.5f, 64f, 67.5f, 71f, 74.5f, 78f)) { seed++; house(x, 2.0f, -53f, 0, seed) }
-    for (z in listOf(-57.5f, -61f, -64.5f, -68f, -71.5f, -75f)) { seed++; house(53f, 2.0f, z, 1, seed) }
-    for (z in listOf(-57.5f, -64.5f, -71.5f)) { seed++; house(79f, 2.0f, z, 2, seed) }
-    // Segundo terraço (topo y=3.4): sul, oeste, leste e norte (longe do letreiro)
-    for (x in listOf(57.5f, 61f, 64.5f, 68f, 71.5f, 75f)) { seed++; house(x, 3.4f, -57f, 0, seed) }
-    for (z in listOf(-60.5f, -64f, -67.5f, -71f, -74.5f)) { seed++; house(57f, 3.4f, z, 1, seed) }
-    for (z in listOf(-60.5f, -67.5f, -74.5f)) { seed++; house(75f, 3.4f, z, 2, seed) }
-    for (x in listOf(61f, 66f, 71f)) { seed++; house(x, 3.4f, -75f, 3, seed) }
-    // Topo do morro (y=4.7): fileira sul/oeste e duas avulsas, centro livre
-    for (x in listOf(61.2f, 64.6f, 68f, 71.3f)) { seed++; house(x, 4.7f, -61.1f, 0, seed) }
-    for (z in listOf(-64f, -67.5f, -71f)) { seed++; house(61.1f, 4.7f, z, 1, seed) }
-    seed++; house(71.2f, 4.7f, -66f, 2, seed)
-    seed++; house(66f, 4.7f, -71.2f, 3, seed)
-  }
-
   /**
    * Visual Rio: palmeiras ao redor da praca e guarda-sois coloridos.
    * So decoracao (colisor apenas no tronco), tudo entra no mesh estatico
@@ -725,8 +625,8 @@ class GhostCityWorld {
    */
   private fun buildRioPalmsAndUmbrellas() {
     val trunk = floatArrayOf(0.48f, 0.36f, 0.24f)
-    val frondA = floatArrayOf(0.14f, 0.68f, 0.30f)
-    val frondB = floatArrayOf(0.30f, 0.82f, 0.34f)
+    val frondA = floatArrayOf(0.16f, 0.52f, 0.24f)
+    val frondB = floatArrayOf(0.24f, 0.64f, 0.28f)
     val coconut = floatArrayOf(0.36f, 0.26f, 0.14f)
 
     val palmPositions = listOf(
@@ -735,12 +635,6 @@ class GhostCityWorld {
       Vec3(-18f, 0f, -23f), Vec3(-6f, 0f, -23f), Vec3(6f, 0f, -23f), Vec3(18f, 0f, -23f),
       Vec3(-18f, 0f, 23f), Vec3(-6f, 0f, 23f), Vec3(6f, 0f, 23f), Vec3(18f, 0f, 23f),
       Vec3(-48f, 0f, -48f), Vec3(48f, 0f, -48f), Vec3(-48f, 0f, 62f), Vec3(62f, 0f, 48f),
-      // 1.6.0: avenidas, lago, base do morro, parque e calcada sul (+13)
-      Vec3(-62f, 0f, 0f), Vec3(62f, 0f, 0f), Vec3(0f, 0f, -62f), Vec3(0f, 0f, 68f),
-      Vec3(120f, 0f, 18f), Vec3(136f, 0f, 34f), Vec3(120f, 0f, 50f),
-      Vec3(48f, 0f, -66f), Vec3(62f, 0f, -48f),
-      Vec3(48f, 0f, 40f), Vec3(48f, 0f, 56f),
-      Vec3(-12f, 0f, 36f), Vec3(12f, 0f, 36f),
     )
     // Direcoes das folhas: yaw + deslocamento do centro de cada folha
     val fronds = listOf(
@@ -779,15 +673,10 @@ class GhostCityWorld {
       floatArrayOf(0.16f, 0.62f, 0.78f),
       floatArrayOf(0.96f, 0.72f, 0.20f),
       floatArrayOf(0.30f, 0.74f, 0.46f),
-      floatArrayOf(0.96f, 0.45f, 0.68f),
-      floatArrayOf(0.10f, 0.78f, 0.80f),
     )
     val umbrellaPositions = listOf(
       Vec3(-16f, 0f, 20f), Vec3(16f, 0f, 20f),
       Vec3(44f, 0f, 44f), Vec3(52f, 0f, 50f),
-      // 1.6.0: praca, parque e areia do lago (+6)
-      Vec3(-10f, 0f, 20f), Vec3(10f, 0f, 20f), Vec3(-16f, 0f, -20f),
-      Vec3(48f, 0f, 48f), Vec3(112f, 0f, 22.2f), Vec3(130f, 0f, 45.8f),
     )
     for ((index, pos) in umbrellaPositions.withIndex()) {
       val color = umbrellaColors[index % umbrellaColors.size]
@@ -806,18 +695,15 @@ class GhostCityWorld {
    * lago com praia a leste e a Loja de Armas Redland no sudeste.
    */
   private fun buildGreaterRedland() {
-    val asphalt = floatArrayOf(0.34f, 0.38f, 0.42f)
-    val sidewalk = floatArrayOf(0.88f, 0.80f, 0.64f)
+    val asphalt = floatArrayOf(0.18f, 0.20f, 0.23f)
+    val sidewalk = floatArrayOf(0.56f, 0.58f, 0.62f)
     val whiteLine = floatArrayOf(0.90f, 0.91f, 0.93f)
     val yellowLine = floatArrayOf(0.95f, 0.78f, 0.20f)
-    val darkRoof = floatArrayOf(0.28f, 0.32f, 0.38f)
-    val tealAwning = floatArrayOf(0.05f, 0.42f, 0.45f)
-    // Paleta pastel tropical: coral, amarelo areia, azul ceu, creme, rosa, menta, lilas
+    val darkRoof = floatArrayOf(0.16f, 0.17f, 0.21f)
     val palette = listOf(
-      floatArrayOf(0.98f, 0.62f, 0.52f), floatArrayOf(0.98f, 0.85f, 0.55f),
-      floatArrayOf(0.55f, 0.80f, 0.95f), floatArrayOf(0.98f, 0.94f, 0.84f),
-      floatArrayOf(0.98f, 0.72f, 0.80f), floatArrayOf(0.62f, 0.90f, 0.74f),
-      floatArrayOf(0.82f, 0.74f, 0.96f),
+      floatArrayOf(0.84f, 0.55f, 0.42f), floatArrayOf(0.86f, 0.75f, 0.52f),
+      floatArrayOf(0.56f, 0.68f, 0.79f), floatArrayOf(0.88f, 0.84f, 0.76f),
+      floatArrayOf(0.72f, 0.60f, 0.72f), floatArrayOf(0.55f, 0.72f, 0.62f),
     )
 
     fun roadH(z: Float, width: Float = 8f) {
@@ -856,7 +742,7 @@ class GhostCityWorld {
         addBox(cx + w * 0.1f, h + 4.5f, cz, 0.32f, 0.32f, 0.32f, floatArrayOf(1f, 0.2f, 0.25f), MaterialKind.EMISSIVE_NEON, emissive = 0.9f, hasCollider = false, blocksCamera = false)
       }
       // Marquee / toldo comercial no terreo
-      addBox(cx, 3.1f, cz + d / 2f + 0.8f, w * 0.8f, 0.28f, 1.7f, tealAwning, MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
+      addBox(cx, 3.1f, cz + d / 2f + 0.8f, w * 0.8f, 0.28f, 1.7f, darkRoof, MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
       addBox(cx, 3.35f, cz + d / 2f + 1.62f, w * 0.55f, 0.18f, 0.08f, palette[(seed + 2) % palette.size], MaterialKind.EMISSIVE_NEON, emissive = 0.75f, hasCollider = false, blocksCamera = false)
     }
 
@@ -907,14 +793,8 @@ class GhostCityWorld {
     }
 
     // --- LAGO REDLAND (leste): agua, areia e deck ---
-    addBox(122f, 0.06f, 34f, 34f, 0.10f, 26f, floatArrayOf(0.97f, 0.89f, 0.70f), MaterialKind.PLAZA_TILE, hasCollider = false, blocksCamera = false)
-    addBox(122f, 0.12f, 34f, 29f, 0.10f, 21f, floatArrayOf(0.10f, 0.75f, 0.82f), MaterialKind.GLASS_STOREFRONT, emissive = 0.32f, hasCollider = false, blocksCamera = false)
-    // Faixa de espuma branca nas bordas da agua
-    val foam = floatArrayOf(0.98f, 0.99f, 1.00f)
-    addBox(122f, 0.185f, 24.0f, 29f, 0.03f, 0.7f, foam, MaterialKind.MATTE_PLASTER, emissive = 0.15f, hasCollider = false, blocksCamera = false)
-    addBox(122f, 0.185f, 44.0f, 29f, 0.03f, 0.7f, foam, MaterialKind.MATTE_PLASTER, emissive = 0.15f, hasCollider = false, blocksCamera = false)
-    addBox(108.0f, 0.185f, 34f, 0.7f, 0.03f, 21f, foam, MaterialKind.MATTE_PLASTER, emissive = 0.15f, hasCollider = false, blocksCamera = false)
-    addBox(136.0f, 0.185f, 34f, 0.7f, 0.03f, 21f, foam, MaterialKind.MATTE_PLASTER, emissive = 0.15f, hasCollider = false, blocksCamera = false)
+    addBox(122f, 0.06f, 34f, 34f, 0.10f, 26f, floatArrayOf(0.92f, 0.82f, 0.62f), MaterialKind.PLAZA_TILE, hasCollider = false, blocksCamera = false)
+    addBox(122f, 0.12f, 34f, 29f, 0.10f, 21f, floatArrayOf(0.16f, 0.52f, 0.78f), MaterialKind.GLASS_STOREFRONT, emissive = 0.18f, hasCollider = false, blocksCamera = false)
     addBox(108f, 0.35f, 34f, 7f, 0.25f, 2.2f, floatArrayOf(0.48f, 0.32f, 0.20f), MaterialKind.WOOD_BARK, hasCollider = false, blocksCamera = false)
 
     // Arvores e postes dos bairros novos
@@ -938,14 +818,14 @@ class GhostCityWorld {
     buildAccessibleShopNorthFacing(
       centerX = 64f,
       frontZ = 98f,
-      towerColor = floatArrayOf(0.72f, 0.66f, 0.84f),
+      towerColor = floatArrayOf(0.30f, 0.32f, 0.38f),
       towerHeight = 12f,
       accentColor = floatArrayOf(1.0f, 0.25f, 0.30f),
       floorColor = floatArrayOf(0.42f, 0.42f, 0.46f),
       wallColor = floatArrayOf(0.62f, 0.60f, 0.58f),
       counterColor = floatArrayOf(0.20f, 0.20f, 0.24f),
       glassColor = floatArrayOf(0.45f, 0.62f, 0.78f),
-      awningColor = floatArrayOf(0.05f, 0.42f, 0.45f),
+      awningColor = floatArrayOf(0.10f, 0.10f, 0.13f),
     )
     shops += ShopDefinition(
       id = "shop_armas",

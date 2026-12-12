@@ -143,8 +143,8 @@ class GhostCityRenderer(
   private val lightSpaceMatrix = FloatArray(16)
   private val modelMatrix = FloatArray(16)
 
-  private val sunDir = Vec3(-0.55f, 0.78f, 0.35f).normalized() // dia claro tropical: sol alto de manha/meio-dia
-  private val fogColor = floatArrayOf(0.78f, 0.92f, 0.95f) // neblina azul-turquesa palida de dia claro
+  private val sunDir = Vec3(-0.62f, 0.42f, 0.38f).normalized() // golden hour: sol baixo, sombras longas
+  private val fogColor = floatArrayOf(0.93f, 0.72f, 0.58f) // neblina quente do fim de tarde
 
   private var activeWorldProgram = 0
   private var activeUModel = -1
