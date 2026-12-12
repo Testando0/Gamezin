@@ -24,6 +24,11 @@ class GhostCityWorld {
   val lampPositions = ArrayList<Vec3>()
   val flowerPlanterPositions = ArrayList<Vec3>()
 
+  // REDGOV 2.0: modelos .rgm colocados (Vila Aurora, Porto Alto, rodovias)
+  val modelPlacements = ArrayList<ModelPlacement>()
+  val cityAreas = ArrayList<CityArea>()
+  val cityCenters = ArrayList<Vec3>()
+
   // Monument & Fountain transform centers
   val monumentCenter = Vec3(0f, 0f, -8.5f)
   val fountainCenter = Vec3(0f, 0f, 3.8f)
@@ -36,9 +41,34 @@ class GhostCityWorld {
     buildRedlandExpansion()
     buildRioPalmsAndUmbrellas()
     buildGreaterRedland()
+    buildCountryExpansion()
   }
 
-  private fun addBox(
+  /** Registra um modelo .rgm e seu colisor AABB exato (yaw multiplo de 90). */
+  fun addPlacement(p: ModelPlacement) {
+    modelPlacements += p
+    if (!p.collide) return
+    val b = ModelCatalog.bounds[p.model] ?: return
+    val halfX = (b[3] - b[0]) * 0.5f * p.scale
+    val halfZ = (b[5] - b[2]) * 0.5f * p.scale
+    val centerX = (b[0] + b[3]) * 0.5f * p.scale
+    val centerZ = (b[2] + b[5]) * 0.5f * p.scale
+    val yaw = ((p.yawDeg % 360f) + 360f) % 360f
+    val swapped = yaw == 90f || yaw == 270f
+    val hx = if (swapped) halfZ else halfX
+    val hz = if (swapped) halfX else halfZ
+    // Rotaciona o centro local com a mesma convencao do batch estatico
+    val rad = p.yawDeg * (kotlin.math.PI.toFloat() / 180f)
+    val c = kotlin.math.cos(rad)
+    val s = kotlin.math.sin(rad)
+    val wx = p.x + centerX * c + centerZ * s
+    val wz = p.z - centerX * s + centerZ * c
+    val box = AABB(wx - hx, 0f, wz - hz, wx + hx, b[4] * p.scale, wz + hz)
+    solidColliders.add(box)
+    cameraColliders.add(box)
+  }
+
+  internal fun addBox(
     x: Float,
     y: Float,
     z: Float,

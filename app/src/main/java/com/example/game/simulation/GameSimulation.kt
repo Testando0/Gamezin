@@ -46,6 +46,10 @@ class GameSimulation(
   private val world: GhostCityWorld,
   private val sfx: SoundEffectsEngine,
 ) {
+  companion object {
+    /** Limite do pais (REDGOV 2.0): Redland + Vila Aurora + Porto Alto. */
+    const val WORLD_BOUND = 620f
+  }
   data class RenderFrame(
     val player: PlayerState,
     val vehicles: List<VehicleState>,
@@ -953,9 +957,9 @@ class GameSimulation(
       grounded = true
     }
 
-    // Limites da Grande Redland (-148..148)
-    nextX = clamp(nextX, -148f, 148f)
-    nextZ = clamp(nextZ, -148f, 148f)
+    // Limites do pais (Redland + Vila Aurora + Porto Alto)
+    nextX = clamp(nextX, -WORLD_BOUND, WORLD_BOUND)
+    nextZ = clamp(nextZ, -WORLD_BOUND, WORLD_BOUND)
 
     // Smooth circle-vs-AABB collision against buildings, shop counters, trees, and monument
     val charHeight = if (player.isProne) 0.55f else if (player.isCrouching) 1.25f else 1.75f
@@ -1044,8 +1048,8 @@ class GameSimulation(
         val fwdX = sin(rad)
         val fwdZ = cos(rad)
 
-        var nextX = clamp(v.position.x + fwdX * speed * dt, -148f, 148f)
-        var nextZ = clamp(v.position.z + fwdZ * speed * dt, -148f, 148f)
+        var nextX = clamp(v.position.x + fwdX * speed * dt, -WORLD_BOUND, WORLD_BOUND)
+        var nextZ = clamp(v.position.z + fwdZ * speed * dt, -WORLD_BOUND, WORLD_BOUND)
 
         // Building / monument collision bounce
         val speedBeforeHit = speed
@@ -1266,8 +1270,8 @@ class GameSimulation(
               vz *= 0.82f
             }
           }
-          nx = clamp(nx, -148f, 148f)
-          nz = clamp(nz, -148f, 148f)
+          nx = clamp(nx, -WORLD_BOUND, WORLD_BOUND)
+          nz = clamp(nz, -WORLD_BOUND, WORLD_BOUND)
 
           val remaining = npc.ragdollTimer - dt
           npc = if (remaining <= 0f) {
@@ -1293,9 +1297,9 @@ class GameSimulation(
 
         NpcMood.SCARED -> {
           val nextVy = npc.velocity.y - 18f * dt
-          var nx = clamp(npc.position.x + npc.velocity.x * dt, -148f, 148f)
+          var nx = clamp(npc.position.x + npc.velocity.x * dt, -WORLD_BOUND, WORLD_BOUND)
           var ny = npc.position.y + nextVy * dt
-          var nz = clamp(npc.position.z + npc.velocity.z * dt, -148f, 148f)
+          var nz = clamp(npc.position.z + npc.velocity.z * dt, -WORLD_BOUND, WORLD_BOUND)
           val ground = getGroundHeight(nx, nz)
           val vy = if (ny <= ground) { ny = ground; 0f } else nextVy
           for (box in world.solidColliders) {
@@ -1536,8 +1540,8 @@ class GameSimulation(
       }
     }
 
-    nx = clamp(nx + vx * dt, -148f, 148f)
-    nz = clamp(nz + vz * dt, -148f, 148f)
+    nx = clamp(nx + vx * dt, -WORLD_BOUND, WORLD_BOUND)
+    nz = clamp(nz + vz * dt, -WORLD_BOUND, WORLD_BOUND)
     for (box in world.solidColliders) {
       val res = box.resolveCircleXZ(nx, nz, 0.35f, 0f, 1.7f)
       if (res != null) { nx = res.x; nz = res.y }
@@ -1733,8 +1737,8 @@ class GameSimulation(
     val bench = world.benches.firstOrNull { it.id == activeBenchId }
     if (bench != null) {
       val rad = bench.yawDeg * (PI.toFloat() / 180f)
-      var exitX = clamp(bench.center.x + sin(rad) * 1.48f, -148f, 148f)
-      var exitZ = clamp(bench.center.z + cos(rad) * 1.48f, -148f, 148f)
+      var exitX = clamp(bench.center.x + sin(rad) * 1.48f, -WORLD_BOUND, WORLD_BOUND)
+      var exitZ = clamp(bench.center.z + cos(rad) * 1.48f, -WORLD_BOUND, WORLD_BOUND)
       val groundY = getGroundHeight(exitX, exitZ)
       for (box in world.solidColliders) {
         val resolved = box.resolveCircleXZ(exitX, exitZ, 0.44f, groundY, groundY + 1.75f)
@@ -1763,8 +1767,8 @@ class GameSimulation(
       vehicles[idx] = v.copy(isOccupiedByPlayer = false)
       val rad = v.yawDeg * (PI.toFloat() / 180f)
       // Step out on driver's left side
-      val exitX = clamp(v.position.x - cos(rad) * 2.1f, -148f, 148f)
-      val exitZ = clamp(v.position.z + sin(rad) * 2.1f, -148f, 148f)
+      val exitX = clamp(v.position.x - cos(rad) * 2.1f, -WORLD_BOUND, WORLD_BOUND)
+      val exitZ = clamp(v.position.z + sin(rad) * 2.1f, -WORLD_BOUND, WORLD_BOUND)
       player = player.copy(
         position = Vec3(exitX, getGroundHeight(exitX, exitZ), exitZ),
         velocity = Vec3.ZERO,
@@ -1833,6 +1837,11 @@ class GameSimulation(
     val az = abs(player.position.z)
     val px = player.position.x
     val pz = player.position.z
+    for (area in world.cityAreas) {
+      if (px in area.minX..area.maxX && pz in area.minZ..area.maxZ) {
+        return area.name
+      }
+    }
     return when {
       px > 100f && pz in 12f..56f -> "Lago Redland • Redland"
       px in 52f..76f && pz in 84f..104f -> "Loja de Armas • Zona Sul"
@@ -1873,6 +1882,9 @@ class GameSimulation(
     val activeVehicle = player.vehicleId?.let { vid -> vehicles.firstOrNull { it.id == vid } }
     val markers = ArrayList<MinimapMarker>()
     markers += MinimapMarker(world.monumentCenter.x, world.monumentCenter.z, MarkerKind.MONUMENT)
+    for (center in world.cityCenters) {
+      markers += MinimapMarker(center.x, center.z, MarkerKind.CITY)
+    }
     for (shop in world.shops) {
       markers += MinimapMarker(shop.doorPosition.x, shop.doorPosition.z, MarkerKind.SHOP)
     }
@@ -1908,7 +1920,7 @@ class GameSimulation(
       playerZ = player.position.z,
       playerYawDeg = player.yawDeg,
       cameraYawDeg = cameraYawDeg,
-      minimapShops = markers.filter { it.kind == MarkerKind.SHOP || it.kind == MarkerKind.MONUMENT },
+      minimapShops = markers.filter { it.kind == MarkerKind.SHOP || it.kind == MarkerKind.MONUMENT || it.kind == MarkerKind.CITY },
       minimapVehicles = markers.filter { it.kind == MarkerKind.VEHICLE },
       minimapNpcs = markers.filter { it.kind == MarkerKind.NPC },
       minimapRemotePlayers = markers.filter { it.kind == MarkerKind.REMOTE_PLAYER },

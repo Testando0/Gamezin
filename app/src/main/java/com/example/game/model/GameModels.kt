@@ -314,4 +314,5 @@ enum class MarkerKind {
   NPC,
   MONUMENT,
   REMOTE_PLAYER,
+  CITY,
 }

@@ -102,6 +102,7 @@ class GhostCityRenderer(
 
   // GPU Meshes
   private lateinit var batchedStaticWorldMesh: GpuMesh
+  private var modelChunks: List<ModelChunk> = emptyList()
   private lateinit var cubeMesh: GpuMesh
   private lateinit var sphereMesh: GpuMesh
   private lateinit var cylinderMesh: GpuMesh
@@ -187,6 +188,7 @@ class GhostCityRenderer(
     ensureFastShaders()
 
     batchedStaticWorldMesh = StaticWorldBatchBuilder.build(world)
+    modelChunks = ModelChunkBuilder.build(context, world.modelPlacements)
     cubeMesh = ProceduralMeshFactory.createUnitCube()
     sphereMesh = ProceduralMeshFactory.createSphere(8, 12)
     cylinderMesh = ProceduralMeshFactory.createCylinder(12)
@@ -387,6 +389,15 @@ class GhostCityRenderer(
 
     GLES32.glUniformMatrix4fv(uShadowModel, 1, false, identityMatrix, 0)
     batchedStaticWorldMesh.draw()
+    // Sombras dos modelos .rgm apenas do chunk perto do jogador
+    for (chunk in modelChunks) {
+      val dx = chunk.centerX - frame.player.position.x
+      val dz = chunk.centerZ - frame.player.position.z
+      val reach = chunk.radius + 130f
+      if (dx * dx + dz * dz < reach * reach) {
+        chunk.mesh.draw()
+      }
+    }
 
     for (v in frame.vehicles) {
       Mat4.trs(v.position.x, 0.85f, v.position.z, 0f, v.yawDeg, 0f, 2.1f, 1.3f, 4.3f, modelMatrix)
@@ -485,6 +496,21 @@ class GhostCityRenderer(
       GLES32.glUniform1i(activeUUseVertColor, 1)
       GLES32.glUniformMatrix4fv(activeUModel, 1, false, identityMatrix, 0)
       batchedStaticWorldMesh.draw()
+      GLES32.glUniform1i(activeUUseVertColor, 0)
+    }
+
+    // Cidades novas (modelos .rgm) com culling por distancia/neblina
+    if (modelChunks.isNotEmpty()) {
+      GLES32.glUniform1i(activeUUseVertColor, 1)
+      GLES32.glUniformMatrix4fv(activeUModel, 1, false, identityMatrix, 0)
+      for (chunk in modelChunks) {
+        val dx = chunk.centerX - frame.cameraPos.x
+        val dz = chunk.centerZ - frame.cameraPos.z
+        val reach = preset.fogEnd + chunk.radius
+        if (dx * dx + dz * dz < reach * reach) {
+          chunk.mesh.draw()
+        }
+      }
       GLES32.glUniform1i(activeUUseVertColor, 0)
     }
 

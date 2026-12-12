@@ -545,11 +545,24 @@ private fun CircularMinimap(hud: HudSnapshot) {
         val fountainPt = mapPt(0f, 3.8f)
         drawCircle(color = RedgovCyan.copy(alpha = 0.75f), radius = 4.2f, center = fountainPt)
 
-        // Shops & Monument markers
+        // Shops, Monument & city markers (cidades longe grudam na borda)
         for (m in hud.minimapShops) {
-          val pt = mapPt(m.x, m.z)
-          val col = if (m.kind == MarkerKind.MONUMENT) RedgovPink else RedgovGold
-          drawCircle(color = col, radius = if (m.kind == MarkerKind.MONUMENT) 4.5f else 3.8f, center = pt)
+          var pt = mapPt(m.x, m.z)
+          if (m.kind == MarkerKind.CITY) {
+            val dx = pt.x - cx
+            val dy = pt.y - cy
+            val dist = kotlin.math.sqrt(dx * dx + dy * dy)
+            val maxDist = radius - 7f
+            if (dist > maxDist && dist > 0f) {
+              pt = Offset(cx + dx / dist * maxDist, cy + dy / dist * maxDist)
+            }
+          }
+          val col = when (m.kind) {
+            MarkerKind.MONUMENT -> RedgovPink
+            MarkerKind.CITY -> RedgovEmerald
+            else -> RedgovGold
+          }
+          drawCircle(color = col, radius = if (m.kind == MarkerKind.SHOP) 3.8f else 4.5f, center = pt)
         }
 
         // Vehicles
