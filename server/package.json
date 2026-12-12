@@ -1,0 +1,1 @@
+{"description":"Servidor multiplayer online do REDGOV: salas com codigo de 6 digitos, sem link para o jogador.","engines":{"node":">=18"},"main":"server.js","name":"redgov-online","private":true,"scripts":{"start":"node server.js"},"version":"1.0.0"}

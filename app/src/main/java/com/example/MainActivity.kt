@@ -61,7 +61,6 @@ class MainActivity : ComponentActivity() {
         val activeShop by gameViewModel.activeShop.collectAsStateWithLifecycle()
         val activeModal by gameViewModel.activeModal.collectAsStateWithLifecycle()
         val nametags by gameViewModel.projectedNametags.collectAsStateWithLifecycle()
-        val lastWsUrl by gameViewModel.lastWsUrl.collectAsStateWithLifecycle()
         val lastRoom by gameViewModel.lastRoom.collectAsStateWithLifecycle()
         var showCover by remember { mutableStateOf(true) }
 
@@ -156,10 +155,9 @@ class MainActivity : ComponentActivity() {
 
             ActiveModal.MULTIPLAYER -> MultiplayerModal(
               hud = hud,
-              initialUrl = lastWsUrl,
               initialRoom = lastRoom,
-              onHostLocal = gameViewModel::hostLocalMultiplayer,
-              onJoinUrl = gameViewModel::joinMultiplayer,
+              onCreateRoom = gameViewModel::createOnlineRoom,
+              onJoinRoom = gameViewModel::joinOnlineRoom,
               onDisconnect = gameViewModel::disconnectMultiplayer,
               onOpenUsername = { gameViewModel.openModal(ActiveModal.USERNAME) },
               onOpenChat = { gameViewModel.openModal(ActiveModal.CHAT) },

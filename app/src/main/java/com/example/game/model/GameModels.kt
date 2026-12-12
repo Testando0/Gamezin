@@ -265,8 +265,8 @@ data class HudSnapshot(
   val multiplayerStatusDetail: String? = null,
   val multiplayerPingMs: Int = 0,
   val onlineCount: Int = 1,
-  val hostLanUrl: String? = null,
-  val currentRoom: String = "REDLAND-1",
+  val roomCode: String? = null,
+  val currentRoom: String = "",
   val remotePlayers: List<RemotePlayerState> = emptyList(),
   val chatMessages: List<ChatMessage> = emptyList(),
 )

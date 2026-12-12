@@ -26,7 +26,6 @@ import com.example.game.model.ShopItem
 import com.example.game.model.VehicleState
 import com.example.game.multiplayer.ChatMessage
 import com.example.game.multiplayer.GhostCityWebSocketClient
-import com.example.game.multiplayer.LocalGhostCityWsServer
 import com.example.game.multiplayer.MultiplayerStatus
 import com.example.game.world.GhostCityWorld
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -103,9 +102,8 @@ class GameSimulation(
   private var multiplayerStatusDetail: String? = null
   private var multiplayerPingMs = 0
   private var onlineCount = 1
-  private var currentRoom = "REDLAND-1"
-  private var hostLanUrl: String? = null
-  private var wsServer: LocalGhostCityWsServer? = null
+  private var currentRoom = ""
+  private var roomCode: String? = null
   private val netExecutor = Executors.newSingleThreadExecutor()
 
   private var stateSendAccum = 0f
@@ -126,6 +124,7 @@ class GameSimulation(
             remotePlayers.clear()
             multiplayerPingMs = 0
             onlineCount = 1
+            roomCode = null
           }
           if (status == MultiplayerStatus.CONNECTED) {
             appendChatLocked(
@@ -240,6 +239,26 @@ class GameSimulation(
         pushHudNow()
       }
 
+      override fun onRoomReady(roomCode: String, created: Boolean) {
+        synchronized(stateLock) {
+          currentRoom = roomCode
+          this@GameSimulation.roomCode = roomCode
+          multiplayerStatus = MultiplayerStatus.CONNECTED
+          multiplayerStatusDetail = "Sala $roomCode"
+          appendChatLocked(
+            ChatMessage(
+              id = "sys_${System.nanoTime()}",
+              senderName = "Redland",
+              text = if (created) "Sala criada! Codigo: $roomCode" else "Voce entrou na sala $roomCode",
+              isSystem = true,
+            )
+          )
+          if (created) showToast("Sala criada! Codigo: $roomCode")
+          stateSendAccum = 1f
+        }
+        pushHudNow()
+      }
+
       override fun onMetricsUpdated(pingMs: Int, onlineCount: Int) {
         synchronized(stateLock) {
           if (pingMs > 0) multiplayerPingMs = pingMs
@@ -330,65 +349,41 @@ class GameSimulation(
     return finalName
   }
 
-  fun hostLocalMultiplayer(
-    room: String = "REDLAND-1",
-    port: Int = LocalGhostCityWsServer.DEFAULT_PORT,
-  ) {
-    val cleanRoom = room.trim().ifBlank { "REDLAND-1" }.take(20)
+  fun createOnlineRoom() {
+    val uname: String
+    val shirt: FloatArray
     synchronized(stateLock) {
-      multiplayerStatus = MultiplayerStatus.CONNECTING
-      multiplayerStatusDetail = "Iniciando servidor WebSocket..."
-      currentRoom = cleanRoom
+      roomCode = null
+      currentRoom = ""
+      uname = playerUsername
+      shirt = localShirtColor
     }
-    pushHudNow()
-
     netExecutor.execute {
-      wsClient.disconnect()
-      wsServer?.stop()
-      val server = LocalGhostCityWsServer(port)
-      val started = server.start()
-      if (!started) {
-        synchronized(stateLock) {
-          multiplayerStatus = MultiplayerStatus.ERROR
-          multiplayerStatusDetail = "Não foi possível abrir porta WebSocket $port"
-          hostLanUrl = null
-        }
-        pushHudNow()
-        return@execute
-      }
-      wsServer = server
-      val actualPort = server.boundPort
-      val lanIp = LocalGhostCityWsServer.getLocalLanIpv4()
-      val lanUrl = "ws://$lanIp:$actualPort"
-      val localUrl = "ws://127.0.0.1:$actualPort"
-
-      val uname: String
-      val shirt: FloatArray
-      synchronized(stateLock) {
-        hostLanUrl = lanUrl
-        uname = playerUsername
-        shirt = localShirtColor
-      }
-      wsClient.connect(localUrl, localPlayerId, uname, cleanRoom, shirt)
+      wsClient.connectOnline(create = true, code = "", localPlayerId, uname, shirt)
       pushHudNow()
     }
   }
 
-  fun joinMultiplayer(url: String, room: String = "REDLAND-1") {
-    val cleanRoom = room.trim().ifBlank { "REDLAND-1" }.take(20)
-    val cleanUrl = url.trim()
-    netExecutor.execute {
-      wsServer?.stop()
-      wsServer = null
-      val uname: String
-      val shirt: FloatArray
+  fun joinOnlineRoom(code: String) {
+    val cleanCode = code.filter { it.isDigit() }.take(6)
+    if (cleanCode.length != 6) {
       synchronized(stateLock) {
-        hostLanUrl = null
-        currentRoom = cleanRoom
-        uname = playerUsername
-        shirt = localShirtColor
+        multiplayerStatus = MultiplayerStatus.ERROR
+        multiplayerStatusDetail = "Digite o codigo de 6 digitos da sala."
       }
-      wsClient.connect(cleanUrl, localPlayerId, uname, cleanRoom, shirt)
+      pushHudNow()
+      return
+    }
+    val uname: String
+    val shirt: FloatArray
+    synchronized(stateLock) {
+      roomCode = null
+      currentRoom = cleanCode
+      uname = playerUsername
+      shirt = localShirtColor
+    }
+    netExecutor.execute {
+      wsClient.connectOnline(create = false, code = cleanCode, localPlayerId, uname, shirt)
       pushHudNow()
     }
   }
@@ -396,10 +391,9 @@ class GameSimulation(
   fun disconnectMultiplayer() {
     netExecutor.execute {
       wsClient.disconnect()
-      wsServer?.stop()
-      wsServer = null
       synchronized(stateLock) {
-        hostLanUrl = null
+        roomCode = null
+        currentRoom = ""
         remotePlayers.clear()
         multiplayerStatus = MultiplayerStatus.DISCONNECTED
         multiplayerStatusDetail = null
@@ -1567,7 +1561,7 @@ class GameSimulation(
       multiplayerStatusDetail = multiplayerStatusDetail,
       multiplayerPingMs = multiplayerPingMs,
       onlineCount = onlineCount,
-      hostLanUrl = hostLanUrl,
+      roomCode = roomCode,
       currentRoom = currentRoom,
       remotePlayers = remotePlayers.values.toList(),
       chatMessages = chatMessages.toList(),

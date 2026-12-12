@@ -28,7 +28,6 @@ enum class ActiveModal {
 class GameViewModel : ViewModel() {
   companion object {
     private const val KEY_USERNAME = "redgov_username"
-    private const val KEY_LAST_WS_URL = "redgov_last_ws_url"
     private const val KEY_LAST_ROOM = "redgov_last_room"
   }
 
@@ -43,10 +42,7 @@ class GameViewModel : ViewModel() {
   private val _activeModal = MutableStateFlow(ActiveModal.NONE)
   val activeModal: StateFlow<ActiveModal> = _activeModal.asStateFlow()
 
-  private val _lastWsUrl = MutableStateFlow("ws://192.168.1.10:8765")
-  val lastWsUrl: StateFlow<String> = _lastWsUrl.asStateFlow()
-
-  private val _lastRoom = MutableStateFlow("REDLAND-1")
+  private val _lastRoom = MutableStateFlow("")
   val lastRoom: StateFlow<String> = _lastRoom.asStateFlow()
 
   private var prefs: SharedPreferences? = null
@@ -64,13 +60,8 @@ class GameViewModel : ViewModel() {
       openModal(ActiveModal.USERNAME)
     }
 
-    val savedUrl = sharedPrefs.getString(KEY_LAST_WS_URL, null)
-    if (!savedUrl.isNullOrBlank()) {
-      _lastWsUrl.value = savedUrl
-    }
-
     val savedRoom = sharedPrefs.getString(KEY_LAST_ROOM, null)
-    if (!savedRoom.isNullOrBlank()) {
+    if (!savedRoom.isNullOrBlank() && savedRoom.all { it.isDigit() }) {
       _lastRoom.value = savedRoom
     }
   }
@@ -97,23 +88,15 @@ class GameViewModel : ViewModel() {
     closeModals()
   }
 
-  fun hostLocalMultiplayer(room: String) {
-    val cleanRoom = room.trim().ifBlank { "REDLAND-1" }.take(20)
-    _lastRoom.value = cleanRoom
-    prefs?.edit()?.putString(KEY_LAST_ROOM, cleanRoom)?.apply()
-    simulation.hostLocalMultiplayer(cleanRoom)
+  fun createOnlineRoom() {
+    simulation.createOnlineRoom()
   }
 
-  fun joinMultiplayer(url: String, room: String) {
-    val cleanUrl = url.trim()
-    val cleanRoom = room.trim().ifBlank { "REDLAND-1" }.take(20)
-    _lastWsUrl.value = cleanUrl
-    _lastRoom.value = cleanRoom
-    prefs?.edit()
-      ?.putString(KEY_LAST_WS_URL, cleanUrl)
-      ?.putString(KEY_LAST_ROOM, cleanRoom)
-      ?.apply()
-    simulation.joinMultiplayer(cleanUrl, cleanRoom)
+  fun joinOnlineRoom(code: String) {
+    val cleanCode = code.filter { it.isDigit() }.take(6)
+    _lastRoom.value = cleanCode
+    prefs?.edit()?.putString(KEY_LAST_ROOM, cleanCode)?.apply()
+    simulation.joinOnlineRoom(cleanCode)
   }
 
   fun disconnectMultiplayer() {

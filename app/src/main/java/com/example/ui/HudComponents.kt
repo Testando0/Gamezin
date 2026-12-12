@@ -245,7 +245,7 @@ fun HudOverlay(
           Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             HudSystemIconButton(
               icon = Icons.Filled.Groups,
-              contentDescription = "Multiplayer WebSocket",
+              contentDescription = "Multiplayer Online",
               testTag = "multiplayer_button",
               tint = if (hud.multiplayerStatus == MultiplayerStatus.CONNECTED) RedgovEmerald else Color.White,
               onClick = onOpenMultiplayer,

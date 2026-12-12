@@ -44,10 +44,11 @@ class GhostCityWebSocketClient(
     fun onRemoteHorn(pos: Vec3)
     fun onChatMessage(senderId: String, username: String, message: String)
     fun onMetricsUpdated(pingMs: Int, onlineCount: Int)
+    fun onRoomReady(roomCode: String, created: Boolean)
   }
 
   private val client = OkHttpClient.Builder()
-    .connectTimeout(6, TimeUnit.SECONDS)
+    .connectTimeout(60, TimeUnit.SECONDS) // servidor gratuito pode demorar a acordar
     .readTimeout(0, TimeUnit.MILLISECONDS)
     .pingInterval(15, TimeUnit.SECONDS)
     .build()
@@ -56,43 +57,40 @@ class GhostCityWebSocketClient(
   @Volatile private var connected = false
   @Volatile private var currentPlayerId = ""
   @Volatile private var currentUsername = "RedPlayer"
-  @Volatile private var currentRoom = "REDLAND-1"
+  @Volatile private var currentRoom = ""
+  @Volatile private var pendingCreate = false
+  @Volatile private var pendingCode = ""
 
-  fun connect(url: String, playerId: String, username: String, room: String, shirtColor: FloatArray) {
+  /**
+   * Conecta no servidor online fixo do REDGOV. O jogador nunca ve link:
+   * ou cria uma sala (servidor gera o codigo de 6 digitos) ou entra
+   * digitando o codigo que um amigo passou.
+   */
+  fun connectOnline(create: Boolean, code: String, playerId: String, username: String, shirtColor: FloatArray) {
     disconnect()
     currentPlayerId = playerId
     currentUsername = username
-    currentRoom = room
+    pendingCreate = create
+    pendingCode = code.trim()
+    currentRoom = if (create) "" else pendingCode
 
-    val cleanUrl = url.trim()
-    if (!cleanUrl.startsWith("ws://") && !cleanUrl.startsWith("wss://")) {
-      listener.onStatusChanged(MultiplayerStatus.ERROR, "URL inválida (use ws:// ou wss://)")
-      return
-    }
-
-    listener.onStatusChanged(MultiplayerStatus.CONNECTING, "Conectando a $cleanUrl...")
-    val request = try {
-      Request.Builder().url(cleanUrl).build()
-    } catch (e: Exception) {
-      listener.onStatusChanged(MultiplayerStatus.ERROR, e.message ?: "URL inválida")
-      return
-    }
-
+    listener.onStatusChanged(
+      MultiplayerStatus.CONNECTING,
+      if (create) "Criando sala online... (o servidor pode demorar a acordar)"
+      else "Entrando na sala $pendingCode... (o servidor pode demorar a acordar)",
+    )
+    val request = Request.Builder().url(ONLINE_SERVER_URL).build()
     webSocket = client.newWebSocket(
       request,
       object : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
-          connected = true
-          listener.onStatusChanged(MultiplayerStatus.CONNECTED, "Conectado na sala $currentRoom")
-          val joinMsg = JSONObject()
-            .put("type", "join")
+          val msg = JSONObject()
+            .put("type", if (pendingCreate) "create_room" else "join_room")
             .put("id", currentPlayerId)
             .put("username", currentUsername)
-            .put("room", currentRoom)
             .put("shirt", JSONArray(listOf(shirtColor[0], shirtColor[1], shirtColor[2])))
-            .toString()
-          webSocket.send(joinMsg)
-          sendPing()
+          if (!pendingCreate) msg.put("room", pendingCode)
+          webSocket.send(msg.toString())
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
@@ -101,12 +99,13 @@ class GhostCityWebSocketClient(
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
           connected = false
-          listener.onStatusChanged(MultiplayerStatus.ERROR, t.message ?: "Falha na conexão WebSocket")
+          listener.onStatusChanged(MultiplayerStatus.ERROR, "Nao foi possivel conectar. Tente de novo.")
         }
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+          val wasConnected = connected
           connected = false
-          listener.onStatusChanged(MultiplayerStatus.DISCONNECTED, null)
+          if (wasConnected) listener.onStatusChanged(MultiplayerStatus.DISCONNECTED, null)
         }
       },
     )
@@ -196,9 +195,20 @@ class GhostCityWebSocketClient(
     }
 
     when (json.optString("type")) {
-      "welcome" -> {
-        val count = json.optInt("onlineCount", 1)
-        listener.onMetricsUpdated(pingMs = 0, onlineCount = count)
+      "room_created", "welcome" -> {
+        val code = json.optString("room", pendingCode)
+        currentRoom = code
+        connected = true
+        listener.onRoomReady(code, json.optString("type") == "room_created")
+        listener.onMetricsUpdated(pingMs = 0, onlineCount = json.optInt("onlineCount", 1))
+        sendPing()
+      }
+      "error" -> {
+        connected = false
+        listener.onStatusChanged(
+          MultiplayerStatus.ERROR,
+          json.optString("message", "Erro ao entrar na sala."),
+        )
       }
       "pong" -> {
         val ts = json.optLong("ts", 0L)
@@ -250,6 +260,10 @@ class GhostCityWebSocketClient(
         }
       }
     }
+  }
+
+  companion object {
+    const val ONLINE_SERVER_URL = "wss://redgov-online.onrender.com"
   }
 
   private fun parseColorArray(arr: JSONArray?, fallback: FloatArray): FloatArray {

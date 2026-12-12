@@ -60,6 +60,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.engine.graphics.GraphicsPreset
@@ -365,7 +366,7 @@ fun PauseMenuModal(
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
         Text("REDGOV • REDLAND", color = RedgovPink, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
-        Text("Roleplay Urbano • OpenGL ES 3.2 • WebSocket", color = HudTextSecondary, fontSize = 12.sp)
+        Text("Roleplay Urbano • OpenGL ES 3.2 • Online", color = HudTextSecondary, fontSize = 12.sp)
 
         Button(
           onClick = onResume,
@@ -380,7 +381,7 @@ fun PauseMenuModal(
         ) {
           Icon(Icons.Filled.Groups, contentDescription = null, tint = RedgovEmerald)
           Spacer(modifier = Modifier.width(8.dp))
-          Text("Multiplayer (WebSocket)", color = HudTextPrimary)
+          Text("Multiplayer Online (código de sala)", color = HudTextPrimary)
         }
         OutlinedButton(
           onClick = onOpenUsername,
@@ -516,20 +517,20 @@ fun UsernameModal(
 @Composable
 fun MultiplayerModal(
   hud: HudSnapshot,
-  initialUrl: String,
   initialRoom: String,
-  onHostLocal: (room: String) -> Unit,
-  onJoinUrl: (url: String, room: String) -> Unit,
+  onCreateRoom: () -> Unit,
+  onJoinRoom: (code: String) -> Unit,
   onDisconnect: () -> Unit,
   onOpenUsername: () -> Unit,
   onOpenChat: () -> Unit,
   onDismiss: () -> Unit,
 ) {
-  var roomInput by remember(initialRoom) { mutableStateOf(initialRoom) }
-  var urlInput by remember(initialUrl) { mutableStateOf(initialUrl) }
+  var codeInput by remember(initialRoom) { mutableStateOf(initialRoom.filter { it.isDigit() }.take(6)) }
   var copiedBadge by remember { mutableStateOf(false) }
   @Suppress("DEPRECATION")
   val clipboard = LocalClipboardManager.current
+  val connected = hud.multiplayerStatus == MultiplayerStatus.CONNECTED
+  val connecting = hud.multiplayerStatus == MultiplayerStatus.CONNECTING
 
   ModalScrim(onDismiss = onDismiss) {
     Surface(
@@ -555,16 +556,16 @@ fun MultiplayerModal(
             Icon(Icons.Filled.Groups, contentDescription = null, tint = RedgovEmerald)
             Spacer(modifier = Modifier.width(8.dp))
             Column {
-              Text("Multiplayer WebSocket • Redland", color = HudTextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+              Text("Multiplayer Online • Redland", color = HudTextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
               val statusText = when (hud.multiplayerStatus) {
-                MultiplayerStatus.CONNECTED -> "Online (${hud.onlineCount} jogador(es) • ${hud.multiplayerPingMs}ms)"
-                MultiplayerStatus.CONNECTING -> "Conectando WebSocket..."
+                MultiplayerStatus.CONNECTED -> "Online na sala ${hud.roomCode ?: ""} (${hud.onlineCount} jogador(es) • ${hud.multiplayerPingMs}ms)"
+                MultiplayerStatus.CONNECTING -> hud.multiplayerStatusDetail ?: "Conectando..."
                 MultiplayerStatus.ERROR -> hud.multiplayerStatusDetail ?: "Erro de conexão"
-                MultiplayerStatus.DISCONNECTED -> "Offline • Escolha criar ou entrar em uma sala"
+                MultiplayerStatus.DISCONNECTED -> "Offline • Crie uma sala ou entre com um código"
               }
               Text(
                 text = statusText,
-                color = if (hud.multiplayerStatus == MultiplayerStatus.CONNECTED) RedgovEmerald else if (hud.multiplayerStatus == MultiplayerStatus.ERROR) RedgovCrimson else HudTextSecondary,
+                color = if (connected) RedgovEmerald else if (hud.multiplayerStatus == MultiplayerStatus.ERROR) RedgovCrimson else HudTextSecondary,
                 fontSize = 11.sp,
               )
             }
@@ -574,7 +575,6 @@ fun MultiplayerModal(
           }
         }
 
-        // Username row
         Surface(
           color = Color(0xFF131722),
           shape = RoundedCornerShape(12.dp),
@@ -591,27 +591,13 @@ fun MultiplayerModal(
               Text("Seu Username", color = HudTextSecondary, fontSize = 10.sp)
               Text(hud.playerName, color = RedgovPink, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
             }
-            OutlinedButton(
-              onClick = onOpenUsername,
-              modifier = Modifier.height(40.dp),
-            ) {
+            OutlinedButton(onClick = onOpenUsername, modifier = Modifier.height(40.dp)) {
               Text("Alterar Nome", fontSize = 12.sp, color = HudTextPrimary)
             }
           }
         }
 
-        OutlinedTextField(
-          value = roomInput,
-          onValueChange = { roomInput = it.take(20) },
-          label = { Text("Código da Sala") },
-          singleLine = true,
-          colors = darkFieldColors(RedgovCyan),
-          modifier = Modifier
-            .fillMaxWidth()
-            .testTag("multiplayer_room_input"),
-        )
-
-        // Option 1: Host Local LAN WebSocket Server
+        // Criar sala: o servidor gera o codigo de 6 digitos
         Surface(
           color = Color(0xFF131722),
           shape = RoundedCornerShape(12.dp),
@@ -624,59 +610,67 @@ fun MultiplayerModal(
               Icon(Icons.Filled.WifiTethering, contentDescription = null, tint = RedgovEmerald)
               Spacer(modifier = Modifier.width(8.dp))
               Column(modifier = Modifier.weight(1f)) {
-                Text("Criar Sala Local (Host WebSocket LAN)", color = HudTextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                Text("Abre servidor WebSocket embutido na porta 8765 para amigos no mesmo Wi-Fi.", color = HudTextSecondary, fontSize = 11.sp)
+                Text("Criar Sala Online", color = HudTextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text("Você recebe um código de 6 dígitos. Seu amigo digita o código e entra, de qualquer lugar.", color = HudTextSecondary, fontSize = 11.sp)
               }
             }
 
-            if (!hud.hostLanUrl.isNullOrBlank()) {
+            if (!hud.roomCode.isNullOrBlank()) {
               Surface(
                 color = Color(0x222CE59B),
                 shape = RoundedCornerShape(8.dp),
                 modifier = Modifier.fillMaxWidth(),
               ) {
                 Row(
-                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                  modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                   verticalAlignment = Alignment.CenterVertically,
                   horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                  Text(
-                    text = "Endereço para amigos: ${hud.hostLanUrl}",
-                    color = RedgovEmerald,
-                    fontSize = 12.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                  )
+                  Column {
+                    Text("Código da sala", color = HudTextSecondary, fontSize = 10.sp)
+                    Text(
+                      text = hud.roomCode,
+                      color = RedgovEmerald,
+                      fontSize = 26.sp,
+                      fontFamily = FontFamily.Monospace,
+                      fontWeight = FontWeight.ExtraBold,
+                    )
+                  }
                   IconButton(
                     onClick = {
-                      clipboard.setText(AnnotatedString(hud.hostLanUrl))
+                      clipboard.setText(AnnotatedString(hud.roomCode))
                       copiedBadge = true
                     },
-                    modifier = Modifier.size(36.dp),
+                    modifier = Modifier.size(40.dp),
                   ) {
-                    Icon(Icons.Filled.ContentCopy, contentDescription = "Copiar URL", tint = RedgovEmerald, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Filled.ContentCopy, contentDescription = "Copiar código", tint = RedgovEmerald, modifier = Modifier.size(20.dp))
                   }
                 }
               }
               if (copiedBadge) {
-                Text("Endereço WebSocket copiado!", color = RedgovEmerald, fontSize = 11.sp)
+                Text("Código copiado! Manda pro seu amigo.", color = RedgovEmerald, fontSize = 11.sp)
               }
             }
 
             Button(
-              onClick = { onHostLocal(roomInput) },
+              onClick = onCreateRoom,
+              enabled = !connecting,
               colors = ButtonDefaults.buttonColors(containerColor = RedgovEmerald),
               modifier = Modifier
                 .fillMaxWidth()
                 .height(48.dp)
-                .testTag("host_multiplayer_button"),
+                .testTag("create_room_button"),
             ) {
-              Text("Iniciar Servidor WebSocket LAN", color = Color(0xFF0A140E), fontWeight = FontWeight.ExtraBold)
+              Text(
+                if (connecting) "Conectando..." else "Criar Sala e Gerar Código",
+                color = Color(0xFF0A140E),
+                fontWeight = FontWeight.ExtraBold,
+              )
             }
           }
         }
 
-        // Option 2: Connect to external / host ws:// or wss:// server
+        // Entrar com codigo
         Surface(
           color = Color(0xFF131722),
           shape = RoundedCornerShape(12.dp),
@@ -685,31 +679,33 @@ fun MultiplayerModal(
             .border(1.dp, RedgovCyan.copy(alpha = 0.45f), RoundedCornerShape(12.dp)),
         ) {
           Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Entrar em Servidor WebSocket (ws:// ou wss://)", color = HudTextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Text("Entrar com Código", color = HudTextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             OutlinedTextField(
-              value = urlInput,
-              onValueChange = { urlInput = it },
-              label = { Text("URL WebSocket (ex: ws://192.168.1.10:8765)") },
+              value = codeInput,
+              onValueChange = { codeInput = it.filter { ch -> ch.isDigit() }.take(6) },
+              label = { Text("Código de 6 dígitos") },
               singleLine = true,
+              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
               colors = darkFieldColors(RedgovCyan),
               modifier = Modifier
                 .fillMaxWidth()
-                .testTag("multiplayer_url_input"),
+                .testTag("room_code_input"),
             )
             Button(
-              onClick = { onJoinUrl(urlInput, roomInput) },
+              onClick = { onJoinRoom(codeInput) },
+              enabled = !connecting && codeInput.length == 6,
               colors = ButtonDefaults.buttonColors(containerColor = RedgovCyan),
               modifier = Modifier
                 .fillMaxWidth()
                 .height(48.dp)
-                .testTag("join_multiplayer_button"),
+                .testTag("join_room_button"),
             ) {
-              Text("Conectar à Sala", color = Color(0xFF08141D), fontWeight = FontWeight.ExtraBold)
+              Text("Entrar na Sala", color = Color(0xFF08141D), fontWeight = FontWeight.ExtraBold)
             }
           }
         }
 
-        if (hud.multiplayerStatus == MultiplayerStatus.CONNECTED || hud.multiplayerStatus == MultiplayerStatus.CONNECTING) {
+        if (connected || connecting) {
           Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
