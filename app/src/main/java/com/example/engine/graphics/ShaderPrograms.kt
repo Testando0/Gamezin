@@ -84,14 +84,14 @@ void main() {
         albedo *= (1.0 - slab * 0.22);
         if (vWorldPos.y > 4.2) {
             vec2 w = fract(vec2(vWorldPos.x + vWorldPos.z, vWorldPos.y * 0.8) * 0.42);
-            float frame = step(w.x, 0.16) + step(0.84, w.x) + step(w.y, 0.20) + step(0.82, w.y);
+            float frameEdge = step(w.x, 0.16) + step(0.84, w.x) + step(w.y, 0.20) + step(0.82, w.y);
             if (w.x > 0.16 && w.x < 0.84 && w.y > 0.20 && w.y < 0.82) {
                 float mullion = step(abs(w.x - 0.5), 0.035);
-                float cell = fract((floor(vWorldPos.x + vWorldPos.z) * 7.0 + floor(vWorldPos.y) * 13.0) * 0.37);
-                vec3 glass = mix(vec3(0.30, 0.44, 0.64), vec3(0.98, 0.72, 0.42), step(0.45, cell));
+                float cellHashF = fract((floor(vWorldPos.x + vWorldPos.z) * 7.0 + floor(vWorldPos.y) * 13.0) * 0.37);
+                vec3 glass = mix(vec3(0.30, 0.44, 0.64), vec3(0.98, 0.72, 0.42), step(0.45, cellHashF));
                 albedo = mix(glass, albedo * 0.55, mullion);
-                emissive = max(emissive, step(0.55, cell) * 0.32);
-            } else if (frame > 0.0) {
+                emissive = max(emissive, step(0.55, cellHashF) * 0.32);
+            } else if (frameEdge > 0.0) {
                 albedo *= 0.82;
             }
         }
@@ -99,8 +99,8 @@ void main() {
         vec2 g = fract(vWorldPos.xz * 2.6);
         float grain = step(0.86, g.x * g.y);
         albedo *= (0.92 + grain * 0.16);
-        vec2 patch = fract(vWorldPos.xz * 0.11);
-        albedo *= (0.94 + step(0.7, patch.x) * step(0.7, patch.y) * 0.08);
+        vec2 patchF = fract(vWorldPos.xz * 0.11);
+        albedo *= (0.94 + step(0.7, patchF.x) * step(0.7, patchF.y) * 0.08);
     } else if (vMatKind < 0.5 && abs(N.y) < 0.45) {
         float brickY = fract(vWorldPos.y * 2.2);
         float brickX = fract((vWorldPos.x + vWorldPos.z) * 1.1 + floor(vWorldPos.y * 2.2) * 0.5);
@@ -268,8 +268,8 @@ void main() {
 
     if (matKind == 1) {
         float grain = fract(sin(dot(floor(vWorldPos.xz * 6.0), vec2(12.9898, 78.233))) * 43758.5453);
-        float patch = fract(sin(dot(floor(vWorldPos.xz * 0.22), vec2(39.3, 17.9))) * 24634.6);
-        albedo *= (0.90 + 0.16 * grain) * (0.92 + 0.14 * patch);
+        float patchF = fract(sin(dot(floor(vWorldPos.xz * 0.22), vec2(39.3, 17.9))) * 24634.6);
+        albedo *= (0.90 + 0.16 * grain) * (0.92 + 0.14 * patchF);
         roughness = 0.82;
     } else if (matKind == 2) {
         if (abs(N.y) < 0.45) {
@@ -303,8 +303,8 @@ void main() {
         roughness = 0.25;
     } else if (matKind == 6) {
         float blade = fract(sin(dot(floor(vWorldPos.xz * 3.5), vec2(41.3, 19.7))) * 12734.1);
-        float patch = 0.5 + 0.5 * sin(vWorldPos.x * 0.45 + sin(vWorldPos.z * 0.38) * 2.0);
-        albedo = mix(albedo * vec3(0.82, 0.95, 0.70), albedo * vec3(1.10, 1.08, 0.78), patch);
+        float patchF = 0.5 + 0.5 * sin(vWorldPos.x * 0.45 + sin(vWorldPos.z * 0.38) * 2.0);
+        albedo = mix(albedo * vec3(0.82, 0.95, 0.70), albedo * vec3(1.10, 1.08, 0.78), patchF);
         albedo *= (0.93 + 0.14 * blade);
         roughness = 0.90;
     } else if (matKind == 7) {
