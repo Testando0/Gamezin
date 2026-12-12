@@ -33,6 +33,7 @@ class GhostCityWorld {
     buildPerimeterSkylineAndShops()
     buildPropsTreesAndLamps()
     buildRedlandExpansion()
+    buildRioPalmsAndUmbrellas()
   }
 
   private fun addBox(
@@ -612,6 +613,75 @@ class GhostCityWorld {
       Vec3(-55f, 0f, 55f), Vec3(55f, 0f, 55f),
       Vec3(-48f, 0f, 48f), Vec3(48f, 0f, -48f),
     )
+  }
+
+  /**
+   * Visual Rio: palmeiras ao redor da praca e guarda-sois coloridos.
+   * So decoracao (colisor apenas no tronco), tudo entra no mesh estatico
+   * em lote, entao nao custa draw calls extras nem no perfil LEVE.
+   */
+  private fun buildRioPalmsAndUmbrellas() {
+    val trunk = floatArrayOf(0.48f, 0.36f, 0.24f)
+    val frondA = floatArrayOf(0.16f, 0.52f, 0.24f)
+    val frondB = floatArrayOf(0.24f, 0.64f, 0.28f)
+    val coconut = floatArrayOf(0.36f, 0.26f, 0.14f)
+
+    val palmPositions = listOf(
+      Vec3(-23f, 0f, -18f), Vec3(-23f, 0f, -6f), Vec3(-23f, 0f, 6f), Vec3(-23f, 0f, 18f),
+      Vec3(23f, 0f, -18f), Vec3(23f, 0f, -6f), Vec3(23f, 0f, 6f), Vec3(23f, 0f, 18f),
+      Vec3(-18f, 0f, -23f), Vec3(-6f, 0f, -23f), Vec3(6f, 0f, -23f), Vec3(18f, 0f, -23f),
+      Vec3(-18f, 0f, 23f), Vec3(-6f, 0f, 23f), Vec3(6f, 0f, 23f), Vec3(18f, 0f, 23f),
+      Vec3(-48f, 0f, -48f), Vec3(48f, 0f, -48f), Vec3(-48f, 0f, 62f), Vec3(62f, 0f, 48f),
+    )
+    // Direcoes das folhas: yaw + deslocamento do centro de cada folha
+    val fronds = listOf(
+      Triple(0f, 1.45f, 0f), Triple(45f, 1.02f, -1.02f),
+      Triple(90f, 0f, -1.45f), Triple(135f, -1.02f, -1.02f),
+      Triple(180f, -1.45f, 0f), Triple(225f, -1.02f, 1.02f),
+      Triple(270f, 0f, 1.45f), Triple(315f, 1.02f, 1.02f),
+    )
+    for ((index, pos) in palmPositions.withIndex()) {
+      val lean = if (index % 2 == 0) 0.14f else -0.14f
+      for (seg in 0 until 5) {
+        addBox(
+          pos.x + lean * seg, 0.55f + seg * 1.05f, pos.z,
+          0.34f, 1.15f, 0.34f, trunk, MaterialKind.WOOD_BARK,
+          hasCollider = false, blocksCamera = false,
+        )
+      }
+      val topX = pos.x + lean * 5
+      val topY = 5.85f
+      for ((fi, frond) in fronds.withIndex()) {
+        addBox(
+          topX + frond.second, topY - (fi % 2) * 0.22f, pos.z + frond.third,
+          3.1f, 0.12f, 0.58f, if (fi % 2 == 0) frondA else frondB,
+          MaterialKind.GRASS_FOLIAGE, yawDeg = frond.first,
+          hasCollider = false, blocksCamera = false,
+        )
+      }
+      addBox(topX + 0.28f, topY - 0.42f, pos.z, 0.34f, 0.34f, 0.34f, coconut, MaterialKind.WOOD_BARK, hasCollider = false, blocksCamera = false)
+      addBox(topX - 0.28f, topY - 0.42f, pos.z + 0.2f, 0.34f, 0.34f, 0.34f, coconut, MaterialKind.WOOD_BARK, hasCollider = false, blocksCamera = false)
+      solidColliders.add(AABB(pos.x - 0.35f, 0f, pos.z - 0.35f, pos.x + 0.35f, 5f, pos.z + 0.35f))
+    }
+
+    // Guarda-sois coloridos estilo praia (praca sul + Parque Redland)
+    val umbrellaColors = listOf(
+      floatArrayOf(0.92f, 0.26f, 0.30f),
+      floatArrayOf(0.16f, 0.62f, 0.78f),
+      floatArrayOf(0.96f, 0.72f, 0.20f),
+      floatArrayOf(0.30f, 0.74f, 0.46f),
+    )
+    val umbrellaPositions = listOf(
+      Vec3(-16f, 0f, 20f), Vec3(16f, 0f, 20f),
+      Vec3(44f, 0f, 44f), Vec3(52f, 0f, 50f),
+    )
+    for ((index, pos) in umbrellaPositions.withIndex()) {
+      val color = umbrellaColors[index % umbrellaColors.size]
+      addBox(pos.x, 1.15f, pos.z, 0.12f, 2.3f, 0.12f, trunk, MaterialKind.WOOD_BARK, hasCollider = false, blocksCamera = false)
+      addBox(pos.x, 2.42f, pos.z, 3.2f, 0.16f, 3.2f, color, MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
+      addBox(pos.x, 2.56f, pos.z, 2.25f, 0.16f, 2.25f, floatArrayOf(0.96f, 0.95f, 0.92f), MaterialKind.MATTE_PLASTER, yawDeg = 45f, hasCollider = false, blocksCamera = false)
+      addBox(pos.x, 2.72f, pos.z, 1.15f, 0.16f, 1.15f, color, MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
+    }
   }
 
   fun createInitialVehicles(): List<VehicleState> {
