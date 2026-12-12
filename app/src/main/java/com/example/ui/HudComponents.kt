@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Hotel
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.KeyboardDoubleArrowDown
 import androidx.compose.material.icons.filled.Pause
@@ -74,6 +75,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -88,20 +90,19 @@ import com.example.game.model.HudSnapshot
 import com.example.game.model.MarkerKind
 import com.example.game.model.ProjectedNametag
 import com.example.game.multiplayer.MultiplayerStatus
-import com.example.ui.theme.HudBorder
-import com.example.ui.theme.HudSurfaceDark
-import com.example.ui.theme.HudTextPrimary
 import com.example.ui.theme.HudTextSecondary
 import com.example.ui.theme.RedgovCrimson
 import com.example.ui.theme.RedgovCyan
 import com.example.ui.theme.RedgovEmerald
 import com.example.ui.theme.RedgovGold
 import com.example.ui.theme.RedgovPink
-import kotlin.math.PI
-import kotlin.math.cos
+import com.example.ui.theme.RioDeepTeal
+import com.example.ui.theme.RioSand
+import com.example.ui.theme.RioSea
+import com.example.ui.theme.RioSun
+import com.example.ui.theme.RioTeal
 import kotlin.math.hypot
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 @Composable
 fun RemotePlayerNametagsOverlay(nametags: List<ProjectedNametag>) {
@@ -144,9 +145,9 @@ fun RemotePlayerNametagsOverlay(nametags: List<ProjectedNametag>) {
           }
         }
         Surface(
-          color = Color(0xCC0D1119),
+          color = if (tag.isHostile) Color(0xCC4A0E16) else RioDeepTeal.copy(alpha = 0.82f),
           shape = RoundedCornerShape(999.dp),
-          modifier = Modifier.border(1.dp, (if (tag.isHostile) Color(0xFFFF3B47) else RedgovCyan).copy(alpha = 0.9f), RoundedCornerShape(999.dp)),
+          modifier = Modifier.border(1.5.dp, (if (tag.isHostile) Color(0xFFFF3B47) else RioSea).copy(alpha = 0.95f), RoundedCornerShape(999.dp)),
         ) {
           Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -246,28 +247,54 @@ fun HudOverlay(
     ) {
       PlayerStatusCard(hud = hud, onOpenUsername = onOpenUsername)
 
-      // Center-top toast zone (temporary feedback only)
+      // Center-top: area atual (pilula Rio) + toast logo abaixo
       Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.padding(top = 2.dp),
       ) {
+        Surface(
+          color = RioDeepTeal.copy(alpha = 0.78f),
+          shape = RoundedCornerShape(999.dp),
+          modifier = Modifier.border(1.5.dp, Color.White.copy(alpha = 0.75f), RoundedCornerShape(999.dp)),
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.LocationOn,
+              contentDescription = "Area atual",
+              tint = RioSun,
+              modifier = Modifier.size(14.dp),
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+              text = hud.currentAreaName,
+              color = Color.White,
+              fontSize = 12.sp,
+              fontWeight = FontWeight.ExtraBold,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
         AnimatedVisibility(
           visible = hud.toastMessage != null,
           enter = fadeIn(),
           exit = fadeOut(),
         ) {
           Surface(
-            color = Color(0xE6221325),
-            shape = RoundedCornerShape(10.dp),
+            color = RioTeal.copy(alpha = 0.92f),
+            shape = RoundedCornerShape(999.dp),
             modifier = Modifier
-              .padding(top = 4.dp)
-              .border(1.dp, RedgovPink.copy(alpha = 0.7f), RoundedCornerShape(10.dp)),
+              .padding(top = 6.dp)
+              .border(1.5.dp, Color.White.copy(alpha = 0.8f), RoundedCornerShape(999.dp)),
           ) {
             Text(
               text = hud.toastMessage.orEmpty(),
               color = Color.White,
               fontSize = 12.sp,
-              fontWeight = FontWeight.Medium,
+              fontWeight = FontWeight.Bold,
               modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
             )
           }
@@ -358,36 +385,38 @@ private fun PlayerStatusCard(
   hud: HudSnapshot,
   onOpenUsername: () -> Unit,
 ) {
-  Surface(
-    color = HudSurfaceDark,
-    shape = RoundedCornerShape(14.dp),
+  val cardShape = RoundedCornerShape(28.dp)
+  Box(
     modifier = Modifier
-      .widthIn(min = 225.dp, max = 268.dp)
-      .clip(RoundedCornerShape(14.dp))
-      .border(1.dp, HudBorder, RoundedCornerShape(14.dp))
+      .widthIn(min = 232.dp, max = 276.dp)
+      .clip(cardShape)
+      .background(
+        Brush.linearGradient(
+          listOf(RioDeepTeal.copy(alpha = 0.88f), RioTeal.copy(alpha = 0.72f)),
+        ),
+      )
+      .border(1.5.dp, Color.White.copy(alpha = 0.75f), cardShape)
       .clickable(onClick = onOpenUsername)
       .testTag("edit_username_button"),
   ) {
     Row(
-      modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+      modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      // Stylized Character Avatar Badge
+      // Avatar circular teal -> turquesa com anel amarelo-sol
       Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-          .size(42.dp)
-          .clip(RoundedCornerShape(10.dp))
-          .background(
-            Brush.linearGradient(listOf(Color(0xFF28344E), Color(0xFF1A2234)))
-          )
-          .border(1.5.dp, RedgovPink.copy(alpha = 0.7f), RoundedCornerShape(10.dp)),
+          .size(44.dp)
+          .clip(CircleShape)
+          .background(Brush.linearGradient(listOf(RioTeal, RioSea)))
+          .border(2.dp, RioSun, CircleShape),
       ) {
         Icon(
           imageVector = Icons.Filled.Person,
           contentDescription = "Alterar Username",
-          tint = Color(0xFFF3C6A5),
-          modifier = Modifier.size(26.dp),
+          tint = Color.White,
+          modifier = Modifier.size(27.dp),
         )
       }
 
@@ -405,8 +434,8 @@ private fun PlayerStatusCard(
           ) {
             Text(
               text = hud.playerName,
-              color = RedgovPink,
-              fontSize = 12.sp,
+              color = Color.White,
+              fontSize = 13.sp,
               fontWeight = FontWeight.ExtraBold,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
@@ -421,72 +450,76 @@ private fun PlayerStatusCard(
             )
           }
           Spacer(modifier = Modifier.width(6.dp))
-          Text(
-            text = "R$ ${hud.cash}",
-            color = RedgovGold,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.testTag("player_cash_text"),
-          )
+          // Dinheiro em pilula amarela com texto escuro
+          Surface(color = RioSun, shape = RoundedCornerShape(999.dp)) {
+            Text(
+              text = "R$ ${hud.cash}",
+              color = Color(0xFF3A2A00),
+              fontSize = 12.sp,
+              fontWeight = FontWeight.ExtraBold,
+              maxLines = 1,
+              modifier = Modifier
+                .padding(horizontal = 8.dp, vertical = 2.dp)
+                .testTag("player_cash_text"),
+            )
+          }
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(5.dp))
 
-        // Health bar
         Row(verticalAlignment = Alignment.CenterVertically) {
           Icon(
             imageVector = Icons.Filled.Favorite,
             contentDescription = "Vida",
-            tint = RedgovCrimson,
-            modifier = Modifier.size(12.dp),
+            tint = Color(0xFFFF8A92),
+            modifier = Modifier.size(13.dp),
           )
           Spacer(modifier = Modifier.width(5.dp))
           LinearProgressIndicator(
             progress = { (hud.health / 100f).coerceIn(0f, 1f) },
             color = RedgovEmerald,
-            trackColor = Color(0x33FFFFFF),
+            trackColor = Color(0x55FFFFFF),
             modifier = Modifier
               .weight(1f)
-              .height(6.dp)
-              .clip(RoundedCornerShape(3.dp)),
+              .height(9.dp)
+              .clip(RoundedCornerShape(999.dp)),
           )
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(5.dp))
 
-        // Hunger bar (Fome 0% - 100%)
         val hungerLow = hud.hunger < 22f
         Row(verticalAlignment = Alignment.CenterVertically) {
           Icon(
             imageVector = Icons.Filled.Fastfood,
             contentDescription = "Fome",
-            tint = if (hungerLow) RedgovCrimson else RedgovGold,
-            modifier = Modifier.size(12.dp),
+            tint = if (hungerLow) RedgovCrimson else RioSun,
+            modifier = Modifier.size(13.dp),
           )
           Spacer(modifier = Modifier.width(5.dp))
           LinearProgressIndicator(
             progress = { (hud.hunger / 100f).coerceIn(0f, 1f) },
-            color = if (hungerLow) RedgovCrimson else RedgovGold,
-            trackColor = Color(0x33FFFFFF),
+            color = if (hungerLow) RedgovCrimson else RioSun,
+            trackColor = Color(0x55FFFFFF),
             modifier = Modifier
               .weight(1f)
-              .height(6.dp)
-              .clip(RoundedCornerShape(3.dp)),
+              .height(9.dp)
+              .clip(RoundedCornerShape(999.dp)),
           )
           Spacer(modifier = Modifier.width(5.dp))
           Text(
             text = "${hud.hunger.toInt()}%",
-            color = if (hungerLow) RedgovCrimson else HudTextSecondary,
+            color = if (hungerLow) Color(0xFFFF8A92) else Color.White,
             fontSize = 10.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.Bold,
           )
         }
 
         if (hud.hasWeapon) {
           Spacer(modifier = Modifier.height(4.dp))
           Text(
-            text = "${hud.weaponName} • ${hud.ammo} balas",
-            color = RedgovCrimson,
+            text = "${hud.weaponName} \u2022 ${hud.ammo} balas",
+            color = Color(0xFFFF8A92),
             fontSize = 11.sp,
             fontWeight = FontWeight.ExtraBold,
           )
@@ -504,8 +537,10 @@ private fun CircularMinimap(hud: HudSnapshot) {
     modifier = Modifier
       .size(106.dp)
       .clip(CircleShape)
-      .background(Color(0xD815202B))
-      .border(2.dp, Color(0x77FFFFFF), CircleShape),
+      .background(
+        Brush.radialGradient(listOf(Color(0xE60A6B74), Color(0xE6063A40))),
+      )
+      .border(3.dp, Color.White.copy(alpha = 0.9f), CircleShape),
   ) {
     Canvas(modifier = Modifier.fillMaxSize()) {
       val radius = size.minDimension * 0.5f
@@ -525,43 +560,48 @@ private fun CircularMinimap(hud: HudSnapshot) {
         val plazaCenter = mapPt(0f, 0f)
         val plazaSize = 48f * worldToMap
         drawRect(
-          color = Color(0xFF2E5C3E),
+          color = Color(0xFF2FA84F),
           topLeft = Offset(plazaCenter.x - plazaSize * 0.5f, plazaCenter.y - plazaSize * 0.5f),
           size = Size(plazaSize, plazaSize),
         )
         // Cross paths in plaza & Chafariz fountain dot
         val pathW = 7.4f * worldToMap
         drawRect(
-          color = Color(0xFF7B8B9C),
+          color = RioSand,
           topLeft = Offset(plazaCenter.x - pathW * 0.5f, plazaCenter.y - plazaSize * 0.5f),
           size = Size(pathW, plazaSize),
         )
         val crossTop = mapPt(0f, 3.8f).y - pathW * 0.5f
         drawRect(
-          color = Color(0xFF7B8B9C),
+          color = RioSand,
           topLeft = Offset(plazaCenter.x - plazaSize * 0.5f, crossTop),
           size = Size(plazaSize, pathW),
         )
         val fountainPt = mapPt(0f, 3.8f)
-        drawCircle(color = RedgovCyan.copy(alpha = 0.75f), radius = 4.2f, center = fountainPt)
+        drawCircle(color = Color.White, radius = 5.2f, center = fountainPt)
+        drawCircle(color = RioSea, radius = 4.2f, center = fountainPt)
 
         // Shops & Monument markers
         for (m in hud.minimapShops) {
           val pt = mapPt(m.x, m.z)
-          val col = if (m.kind == MarkerKind.MONUMENT) RedgovPink else RedgovGold
-          drawCircle(color = col, radius = if (m.kind == MarkerKind.MONUMENT) 4.5f else 3.8f, center = pt)
+          val col = if (m.kind == MarkerKind.MONUMENT) RedgovPink else RioSun
+          val mr = if (m.kind == MarkerKind.MONUMENT) 4.5f else 3.8f
+          drawCircle(color = Color.White, radius = mr + 1.4f, center = pt)
+          drawCircle(color = col, radius = mr, center = pt)
         }
 
         // Vehicles
         for (v in hud.minimapVehicles) {
           val pt = mapPt(v.x, v.z)
-          drawCircle(color = RedgovCyan, radius = 3.0f, center = pt)
+          drawCircle(color = Color.White, radius = 4.0f, center = pt)
+          drawCircle(color = RioSea, radius = 3.0f, center = pt)
         }
 
         // NPCs
         for (n in hud.minimapNpcs) {
           val pt = mapPt(n.x, n.z)
-          drawCircle(color = Color(0xAAFFFFFF), radius = 2.0f, center = pt)
+          drawCircle(color = RioDeepTeal, radius = 2.8f, center = pt)
+          drawCircle(color = Color.White, radius = 2.0f, center = pt)
         }
 
         // Remote Multiplayer Players
@@ -581,36 +621,45 @@ private fun CircularMinimap(hud: HudSnapshot) {
         arrowPath.lineTo(cx, cy + 2.5f)
         arrowPath.lineTo(cx - 5.5f, cy + 6f)
         arrowPath.close()
-        drawPath(arrowPath, color = Color.White)
+        drawPath(arrowPath, color = RioSun)
+        drawPath(arrowPath, color = Color.White, style = Stroke(width = 1.6f))
       }
 
       // Outer compass ring
-      drawCircle(color = Color(0x44FFFFFF), radius = radius - 1f, style = Stroke(width = 2f))
+      drawCircle(color = RioTeal.copy(alpha = 0.9f), radius = radius - 4f, style = Stroke(width = 2.5f))
     }
+
+    // Anel interno teal sobre o mapa (moldura dupla com o anel branco externo)
+    Box(
+      modifier = Modifier
+        .fillMaxSize()
+        .padding(3.dp)
+        .border(2.dp, RioTeal, CircleShape),
+    )
 
     // North indicator & Redland time badge
     Text(
       text = "N",
-      color = RedgovEmerald,
-      fontSize = 10.sp,
-      fontWeight = FontWeight.Bold,
+      color = RioSun,
+      fontSize = 11.sp,
+      fontWeight = FontWeight.ExtraBold,
       modifier = Modifier
         .align(Alignment.TopCenter)
         .padding(top = 3.dp),
     )
     Surface(
-      color = Color(0xCC0D1119),
-      shape = RoundedCornerShape(6.dp),
+      color = RioTeal.copy(alpha = 0.95f),
+      shape = RoundedCornerShape(999.dp),
       modifier = Modifier
         .align(Alignment.BottomCenter)
         .padding(bottom = 5.dp),
     ) {
       Text(
         text = "REDLAND",
-        color = Color.White,
+        color = RioSun,
         fontSize = 8.sp,
-        fontWeight = FontWeight.Bold,
-        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+        fontWeight = FontWeight.ExtraBold,
+        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
       )
     }
   }
@@ -628,9 +677,9 @@ private fun HudSystemIconButton(
     onClick = onClick,
     modifier = Modifier
       .size(48.dp)
-      .clip(RoundedCornerShape(12.dp))
-      .background(HudSurfaceDark)
-      .border(1.dp, HudBorder, RoundedCornerShape(12.dp))
+      .clip(CircleShape)
+      .background(RioDeepTeal.copy(alpha = 0.72f))
+      .border(1.5.dp, Color.White.copy(alpha = 0.85f), CircleShape)
       .testTag(testTag),
   ) {
     Icon(
@@ -685,30 +734,32 @@ fun VirtualJoystick(
         val center = Offset(size.width * 0.5f, size.height * 0.5f)
         val r = size.minDimension * 0.46f
 
-        // Outer dark ring
-        drawCircle(color = Color(0x88141A24), radius = r, center = center)
-        drawCircle(color = Color(0x55FFFFFF), radius = r, center = center, style = Stroke(width = 2.5f))
-        drawCircle(color = Color(0x33FFFFFF), radius = r * 0.55f, center = center, style = Stroke(width = 1.5f))
+        // Anel externo branco/teal translucido
+        drawCircle(color = RioDeepTeal.copy(alpha = 0.45f), radius = r, center = center)
+        drawCircle(color = Color.White.copy(alpha = 0.9f), radius = r, center = center, style = Stroke(width = 3f))
+        drawCircle(color = RioTeal.copy(alpha = 0.85f), radius = r - 4f, center = center, style = Stroke(width = 2.5f))
+        drawCircle(color = Color.White.copy(alpha = 0.45f), radius = r * 0.55f, center = center, style = Stroke(width = 1.5f))
 
-        // Glowing golden thumbstick (matches Redland screenshot!)
+        // Thumb amarelo-sol com anel teal
         val thumbCenter = center + thumbOffset * 0.42f
         drawCircle(
           brush = Brush.radialGradient(
-            colors = listOf(Color(0xFFFFE58F), RedgovGold, Color(0xFFD4921D)),
+            colors = listOf(RioSand, RioSun, Color(0xFFF0A818)),
             center = thumbCenter,
             radius = 28f,
           ),
           radius = 26f,
           center = thumbCenter,
         )
-        drawCircle(color = Color.White.copy(alpha = 0.85f), radius = 26f, center = thumbCenter, style = Stroke(width = 2f))
+        drawCircle(color = RioTeal, radius = 26f, center = thumbCenter, style = Stroke(width = 3f))
+        drawCircle(color = Color.White.copy(alpha = 0.9f), radius = 22.5f, center = thumbCenter, style = Stroke(width = 1.5f))
       }
     }
     Text(
       text = "MOVER",
-      color = Color(0xCCFFFFFF),
+      color = Color.White,
       fontSize = 10.sp,
-      fontWeight = FontWeight.Bold,
+      fontWeight = FontWeight.ExtraBold,
     )
   }
 }
@@ -888,27 +939,28 @@ private fun VehicleDrivingControls(
 
     // Bottom-Center: Digital Speedometer
     Surface(
-      color = HudSurfaceDark,
-      shape = RoundedCornerShape(14.dp),
+      color = RioDeepTeal.copy(alpha = 0.85f),
+      shape = RoundedCornerShape(999.dp),
       modifier = Modifier
         .align(Alignment.BottomCenter)
         .padding(bottom = 8.dp)
-        .border(1.dp, HudBorder, RoundedCornerShape(14.dp)),
+        .border(1.5.dp, Color.White.copy(alpha = 0.8f), RoundedCornerShape(999.dp)),
     ) {
       Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
       ) {
         Text(
           text = "${hud.vehicleSpeedKmh} KM/H",
-          color = RedgovGold,
+          color = RioSun,
           fontSize = 18.sp,
           fontWeight = FontWeight.ExtraBold,
         )
         Text(
           text = hud.vehicleName,
-          color = HudTextSecondary,
+          color = Color.White,
           fontSize = 10.sp,
+          fontWeight = FontWeight.Bold,
         )
       }
     }
@@ -983,15 +1035,19 @@ private fun ActionCircleButton(
   testTag: String,
   onClick: () -> Unit,
 ) {
-  val bg = if (active) accentColor.copy(alpha = 0.30f) else HudSurfaceDark
-  val border = if (active) accentColor else HudBorder
+  val bgBrush = if (active) {
+    Brush.linearGradient(listOf(accentColor, accentColor.copy(alpha = 0.72f)))
+  } else {
+    Brush.linearGradient(listOf(RioDeepTeal.copy(alpha = 0.72f), RioDeepTeal.copy(alpha = 0.55f)))
+  }
+  val contentColor = if (active && accentColor.luminance() > 0.45f) Color(0xFF063A40) else Color.White
   Box(
     contentAlignment = Alignment.Center,
     modifier = Modifier
       .size(sizeDp.dp)
       .clip(CircleShape)
-      .background(bg)
-      .border(1.5.dp, border, CircleShape)
+      .background(bgBrush)
+      .border(2.dp, Color.White.copy(alpha = if (active) 0.95f else 0.8f), CircleShape)
       .clickable(onClick = onClick)
       .testTag(testTag),
   ) {
@@ -999,12 +1055,12 @@ private fun ActionCircleButton(
       Icon(
         imageVector = icon,
         contentDescription = label,
-        tint = if (active) accentColor else Color.White,
+        tint = contentColor,
         modifier = Modifier.size(20.dp),
       )
       Text(
         text = label,
-        color = Color.White,
+        color = contentColor,
         fontSize = 8.sp,
         fontWeight = FontWeight.Bold,
         maxLines = 1,
@@ -1031,16 +1087,20 @@ private fun HoldCircleButton(
   }
 
   val lit = isPressed || active
-  val bg = if (lit) accentColor.copy(alpha = 0.34f) else HudSurfaceDark
-  val border = if (lit) accentColor else HudBorder
+  val bgBrush = if (lit) {
+    Brush.linearGradient(listOf(accentColor, accentColor.copy(alpha = 0.72f)))
+  } else {
+    Brush.linearGradient(listOf(RioDeepTeal.copy(alpha = 0.72f), RioDeepTeal.copy(alpha = 0.55f)))
+  }
 
+  val contentColor = if (lit && accentColor.luminance() > 0.45f) Color(0xFF063A40) else Color.White
   Box(
     contentAlignment = Alignment.Center,
     modifier = Modifier
       .size(sizeDp.dp)
       .clip(CircleShape)
-      .background(bg)
-      .border(1.5.dp, border, CircleShape)
+      .background(bgBrush)
+      .border(2.dp, Color.White.copy(alpha = if (lit) 0.95f else 0.8f), CircleShape)
       .clickable(
         interactionSource = interactionSource,
         indication = null,
@@ -1052,12 +1112,12 @@ private fun HoldCircleButton(
       Icon(
         imageVector = icon,
         contentDescription = label,
-        tint = if (lit) accentColor else Color.White,
+        tint = contentColor,
         modifier = Modifier.size(21.dp),
       )
       Text(
         text = label,
-        color = Color.White,
+        color = contentColor,
         fontSize = 8.sp,
         fontWeight = FontWeight.Bold,
         maxLines = 1,
