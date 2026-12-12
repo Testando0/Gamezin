@@ -75,6 +75,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
@@ -191,10 +192,47 @@ fun HudOverlay(
   onOpenUsername: () -> Unit,
   onOpenMultiplayer: () -> Unit,
   onOpenChat: () -> Unit,
+  onCameraDrag: (Float, Float) -> Unit,
 ) {
   Box(
     modifier = Modifier
       .fillMaxSize()
+      // Camera multi-toque: arrastar na area livre gira a camera MESMO com o
+      // outro dedo no analogico/botoes. Passada Initial observa todos os
+      // dedos sem roubar o toque dos controles (zonas excluidas abaixo).
+      .pointerInput(Unit) {
+        awaitPointerEventScope {
+          val cameraPointers = mutableMapOf<Long, Offset>()
+          while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            for (change in event.changes) {
+              val id = change.id.value
+              if (change.pressed) {
+                val known = cameraPointers[id]
+                if (known == null) {
+                  val fx = change.position.x / size.width.coerceAtLeast(1)
+                  val fy = change.position.y / size.height.coerceAtLeast(1)
+                  val onJoystick = fx < 0.34f && fy > 0.52f
+                  val onButtons = fx > 0.70f && fy > 0.40f
+                  val onTopHud = fy < 0.20f
+                  if (!onJoystick && !onButtons && !onTopHud) {
+                    cameraPointers[id] = change.position
+                  }
+                } else {
+                  val dx = change.position.x - known.x
+                  val dy = change.position.y - known.y
+                  if (dx != 0f || dy != 0f) {
+                    onCameraDrag(dx, dy)
+                    cameraPointers[id] = change.position
+                  }
+                }
+              } else {
+                cameraPointers.remove(id)
+              }
+            }
+          }
+        }
+      }
       .windowInsetsPadding(WindowInsets.safeDrawing)
       .padding(horizontal = 14.dp, vertical = 10.dp)
   ) {

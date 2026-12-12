@@ -836,35 +836,16 @@ class GhostCityRenderer(
       legSwingDeg = legSwing,
       armSwingDeg = armSwing,
       idleBob = if (p.posture == PlayerPosture.IDLE || isSitting) sin(p.animTime * 2.2f) * 0.02f else 0f,
-      skinR = 0.89f, skinG = 0.71f, skinB = 0.58f,
-      hairR = 0.20f, hairG = 0.13f, hairB = 0.08f,
-      shirtR = 0.14f, shirtG = 0.22f, shirtB = 0.42f,
-      pantsR = 0.12f, pantsG = 0.16f, pantsB = 0.26f,
+      skinR = 0.82f, skinG = 0.62f, skinB = 0.50f,
+      hairR = 0.04f, hairG = 0.04f, hairB = 0.05f,
+      shirtR = 0.05f, shirtG = 0.05f, shirtB = 0.06f,
+      pantsR = 0.07f, pantsG = 0.07f, pantsB = 0.08f,
       shoesR = 0.92f, shoesG = 0.92f, shoesB = 0.94f,
       isHandsomeProtagonist = true,
       simplifiedLod = false,
       isSitting = isSitting,
+      weapon = if (p.posture == PlayerPosture.SITTING || p.posture == PlayerPosture.PRONE) WeaponKind.NONE else p.weapon,
     )
-    if (p.weapon != WeaponKind.NONE && p.posture != PlayerPosture.SITTING && p.posture != PlayerPosture.PRONE) {
-      val rad = p.yawDeg * (PI.toFloat() / 180f)
-      val sinY = sin(rad)
-      val cosY = cos(rad)
-      val gx = p.position.x + 0.34f * cosY + 0.55f * sinY
-      val gz = p.position.z - 0.34f * sinY + 0.55f * cosY
-      val gy = p.position.y + 1.32f * heightScale
-      val (barrelLen, barrelH) = when (p.weapon) {
-        WeaponKind.PISTOL -> 0.52f to 0.14f
-        WeaponKind.SMG -> 0.78f to 0.16f
-        WeaponKind.SHOTGUN -> 1.05f to 0.17f
-        WeaponKind.RIFLE -> 1.15f to 0.15f
-        WeaponKind.NONE -> 0f to 0f
-      }
-      drawPart(cubeMesh, gx, gy, gz, 0f, p.yawDeg, 0f, 0.09f, barrelH, barrelLen, 0.10f, 0.10f, 0.13f, MaterialKind.CAR_METALLIC, 0f)
-      drawPart(cubeMesh, gx - 0.16f * sinY, gy - 0.16f, gz - 0.16f * cosY, 0f, p.yawDeg, 0f, 0.09f, 0.28f, 0.13f, 0.18f, 0.12f, 0.10f, MaterialKind.WOOD_BARK, 0f)
-      if (p.weapon == WeaponKind.RIFLE || p.weapon == WeaponKind.SMG) {
-        drawPart(cubeMesh, gx + 0.05f * sinY, gy - 0.20f, gz + 0.05f * cosY, 0f, p.yawDeg, 0f, 0.08f, 0.30f, 0.11f, 0.12f, 0.12f, 0.15f, MaterialKind.MATTE_PLASTER, 0f)
-      }
-    }
   }
 
   private fun renderNpc(npc: NpcState, simplifiedLod: Boolean) {
@@ -901,19 +882,8 @@ class GhostCityRenderer(
       shoesR = 0.22f, shoesG = 0.22f, shoesB = 0.25f,
       isHandsomeProtagonist = false,
       simplifiedLod = simplifiedLod,
+      weapon = if (npc.role == NpcRole.HOSTILE && npc.mood != NpcMood.RAGDOLL) WeaponKind.PISTOL else WeaponKind.NONE,
     )
-
-    if (npc.role == NpcRole.HOSTILE && npc.mood != NpcMood.RAGDOLL) {
-      val rad = npc.yawDeg * (PI.toFloat() / 180f)
-      val sinY = sin(rad)
-      val cosY = cos(rad)
-      // Pistola na mao direita, apontando para frente
-      val gx = npc.position.x + 0.34f * cosY + 0.55f * sinY
-      val gz = npc.position.z - 0.34f * sinY + 0.55f * cosY
-      drawPart(cubeMesh, gx, npc.position.y + 1.32f, gz, 0f, npc.yawDeg, 0f, 0.09f, 0.14f, 0.52f, 0.10f, 0.10f, 0.13f, MaterialKind.CAR_METALLIC, 0f)
-      drawPart(cubeMesh, gx - 0.18f * sinY, npc.position.y + 1.18f, gz - 0.18f * cosY, 0f, npc.yawDeg, 0f, 0.09f, 0.26f, 0.12f, 0.16f, 0.10f, 0.10f, MaterialKind.MATTE_PLASTER, 0f)
-      drawPart(cubeMesh, gx + 0.28f * sinY, npc.position.y + 1.34f, gz + 0.28f * cosY, 0f, npc.yawDeg, 0f, 0.07f, 0.07f, 0.10f, 1.0f, 0.22f, 0.22f, MaterialKind.EMISSIVE_NEON, 0.7f)
-    }
   }
 
   private fun renderRemotePlayer(rp: RemotePlayerState, fastMode: Boolean, simplifiedLod: Boolean) {
@@ -1074,6 +1044,7 @@ class GhostCityRenderer(
     isHandsomeProtagonist: Boolean,
     simplifiedLod: Boolean,
     isSitting: Boolean = false,
+    weapon: WeaponKind = WeaponKind.NONE,
   ) {
     val rad = yawDeg * (PI.toFloat() / 180f)
     val sinY = sin(rad)
@@ -1129,34 +1100,140 @@ class GhostCityRenderer(
       return
     }
 
-    val legOffsetZ = sin(legSwingDeg * (PI.toFloat() / 180f)) * 0.14f
-    drawPartLocal(cubeMesh, -0.12f, 0.42f, legOffsetZ, bodyPitchDeg + legSwingDeg, bodyRollDeg, 0.18f, 0.72f * heightScale, 0.18f, pantsR, pantsG, pantsB)
-    drawPartLocal(cubeMesh, 0.12f, 0.42f, -legOffsetZ, bodyPitchDeg - legSwingDeg, bodyRollDeg, 0.18f, 0.72f * heightScale, 0.18f, pantsR, pantsG, pantsB)
-    drawPartLocal(cubeMesh, 0f, 1.08f, 0f, bodyPitchDeg, bodyRollDeg, 0.44f, 0.60f * heightScale, 0.24f, shirtR, shirtG, shirtB)
-    drawPartLocal(sphereMesh, 0f, 1.56f, 0f, bodyPitchDeg, bodyRollDeg, 0.28f, 0.31f, 0.28f, skinR, skinG, skinB)
+    // ===== Personagem estilo referencia RPG: proporcoes humanas, membros
+    // cilindricos articulados, camiseta oversized, calca baggy, tenis. =====
+    fun limb(
+      x: Float, y1: Float, z1: Float, y2: Float, z2: Float,
+      thickness: Float, r: Float, g: Float, b: Float,
+    ) {
+      val dy = y2 - y1
+      val dz = z2 - z1
+      val len = sqrt(dy * dy + dz * dz).coerceAtLeast(0.05f)
+      val rx = atan2(dz, dy) * (180f / PI.toFloat())
+      drawPartLocal(
+        cylinderMesh, x, (y1 + y2) * 0.5f, (z1 + z2) * 0.5f,
+        bodyPitchDeg + rx, bodyRollDeg,
+        thickness, len, thickness, r, g, b,
+      )
+    }
+    fun joint(x: Float, y: Float, z: Float, size: Float, r: Float, g: Float, b: Float) {
+      drawPartLocal(sphereMesh, x, y, z, bodyPitchDeg, bodyRollDeg, size, size, size, r, g, b)
+    }
 
-    if (simplifiedLod) return
+    val swingRad = legSwingDeg * (PI.toFloat() / 180f)
+    val footFwd = sin(swingRad) * 0.34f
+    val kneeFwd = sin(swingRad) * 0.20f
+    // Pernas baggy: coxa + canela cilindricas com joelho
+    for (side in floatArrayOf(-1f, 1f)) {
+      val fwd = if (side < 0f) footFwd else -footFwd
+      val knee = if (side < 0f) kneeFwd else -kneeFwd
+      val hipX = side * 0.13f
+      limb(hipX, 0.92f, 0f, 0.52f, knee, 0.21f, pantsR, pantsG, pantsB)
+      joint(hipX, 0.52f, knee, 0.20f, pantsR, pantsG, pantsB)
+      limb(hipX, 0.52f, knee, 0.14f, fwd, 0.19f, pantsR * 1.08f, pantsG * 1.08f, pantsB * 1.08f)
+      // Tenis branco com sola e biqueira arredondada
+      drawPartLocal(cubeMesh, hipX, 0.055f, fwd + 0.05f, bodyPitchDeg, bodyRollDeg, 0.17f, 0.07f, 0.32f, 0.96f, 0.96f, 0.97f)
+      drawPartLocal(sphereMesh, hipX, 0.10f, fwd + 0.10f, bodyPitchDeg, bodyRollDeg, 0.16f, 0.11f, 0.26f, shoesR, shoesG, shoesB)
+      drawPartLocal(cubeMesh, hipX, 0.13f, fwd - 0.02f, bodyPitchDeg, bodyRollDeg, 0.15f, 0.08f, 0.16f, shoesR * 0.94f, shoesG * 0.94f, shoesB * 0.94f)
+    }
+    // Quadril da calca
+    drawPartLocal(sphereMesh, 0f, 0.94f, 0f, bodyPitchDeg, bodyRollDeg, 0.42f, 0.26f, 0.28f, pantsR, pantsG, pantsB)
+    // Camiseta oversized: barra larga, tronco afunilando, ombros arredondados
+    drawPartLocal(cubeMesh, 0f, 1.02f, 0f, bodyPitchDeg, bodyRollDeg, 0.50f, 0.30f, 0.30f, shirtR, shirtG, shirtB)
+    drawPartLocal(cubeMesh, 0f, 1.28f, 0f, bodyPitchDeg, bodyRollDeg, 0.54f, 0.34f, 0.31f, shirtR * 1.06f, shirtG * 1.06f, shirtB * 1.06f)
+    joint(-0.27f, 1.42f, 0f, 0.20f, shirtR, shirtG, shirtB)
+    joint(0.27f, 1.42f, 0f, 0.20f, shirtR, shirtG, shirtB)
+    // Gola da camiseta
+    drawPartLocal(cylinderMesh, 0f, 1.47f, 0.01f, bodyPitchDeg, bodyRollDeg, 0.20f, 0.07f, 0.20f, shirtR * 0.8f, shirtG * 0.8f, shirtB * 0.8f)
+    // Pescoco com tatuagem (referencia) + cabeca
+    limb(0f, 1.42f, 0f, 1.58f, 0.01f, 0.13f, skinR, skinG, skinB)
+    drawPartLocal(cylinderMesh, 0f, 1.50f, 0.045f, bodyPitchDeg, bodyRollDeg, 0.135f, 0.10f, 0.135f, 0.16f, 0.15f, 0.17f)
+    drawPartLocal(sphereMesh, 0f, 1.68f, 0.01f, bodyPitchDeg, bodyRollDeg, 0.25f, 0.32f, 0.27f, skinR, skinG, skinB)
+    // Mandibula
+    drawPartLocal(sphereMesh, 0f, 1.58f, 0.05f, bodyPitchDeg, bodyRollDeg, 0.19f, 0.16f, 0.20f, skinR * 0.97f, skinG * 0.97f, skinB * 0.97f)
 
-    drawPartLocal(sphereMesh, 0f, 1.66f, -0.02f, bodyPitchDeg, bodyRollDeg, 0.30f, 0.19f, 0.30f, hairR, hairG, hairB)
-    val armOffsetZ = sin(armSwingDeg * (PI.toFloat() / 180f)) * 0.14f
-    drawPartLocal(cubeMesh, -0.30f, 1.06f, armOffsetZ, bodyPitchDeg + armSwingDeg, bodyRollDeg, 0.14f, 0.56f * heightScale, 0.14f, skinR, skinG, skinB)
-    drawPartLocal(cubeMesh, 0.30f, 1.06f, -armOffsetZ, bodyPitchDeg - armSwingDeg, bodyRollDeg, 0.14f, 0.56f * heightScale, 0.14f, skinR, skinG, skinB)
+    if (simplifiedLod) {
+      drawPartLocal(sphereMesh, 0f, 1.76f, -0.02f, bodyPitchDeg, bodyRollDeg, 0.27f, 0.20f, 0.29f, hairR, hairG, hairB)
+      val aOff = sin(armSwingDeg * (PI.toFloat() / 180f)) * 0.26f
+      limb(-0.32f, 1.40f, 0f, -0.34f, 0.86f, aOff, 0.13f, skinR, skinG, skinB)
+      limb(0.32f, 1.40f, 0f, 0.34f, 0.86f, -aOff, 0.13f, skinR, skinG, skinB)
+      return
+    }
 
-    run {
-      val shoeOff = sin(legSwingDeg * (PI.toFloat() / 180f)) * 0.20f + 0.03f
-      drawPartLocal(cubeMesh, -0.12f, 0.08f, shoeOff, bodyPitchDeg, bodyRollDeg, 0.19f, 0.13f, 0.27f, shoesR, shoesG, shoesB)
-      drawPartLocal(cubeMesh, 0.12f, 0.08f, -shoeOff + 0.06f, bodyPitchDeg, bodyRollDeg, 0.19f, 0.13f, 0.27f, shoesR, shoesG, shoesB)
-      drawPartLocal(cubeMesh, 0f, 1.37f, 0.02f, bodyPitchDeg, bodyRollDeg, 0.24f, 0.08f, 0.22f, 0.93f, 0.94f, 0.96f)
-      drawPartLocal(cubeMesh, -0.30f, 1.24f, 0f, bodyPitchDeg + armSwingDeg * 0.5f, bodyRollDeg, 0.17f, 0.20f, 0.17f, shirtR, shirtG, shirtB)
-      drawPartLocal(cubeMesh, 0.30f, 1.24f, 0f, bodyPitchDeg - armSwingDeg * 0.5f, bodyRollDeg, 0.17f, 0.20f, 0.17f, shirtR, shirtG, shirtB)
-      drawPartLocal(sphereMesh, 0.02f, 1.70f, 0.08f, bodyPitchDeg, bodyRollDeg, 0.23f, 0.12f, 0.18f, hairR, hairG, hairB)
-      // Rosto e roupa: olhos, cinto, ziper e maos (volume, nao boneco chapado)
-      drawPartLocal(cubeMesh, -0.07f, 1.58f, 0.145f, bodyPitchDeg, bodyRollDeg, 0.045f, 0.06f, 0.02f, 0.08f, 0.07f, 0.09f)
-      drawPartLocal(cubeMesh, 0.07f, 1.58f, 0.145f, bodyPitchDeg, bodyRollDeg, 0.045f, 0.06f, 0.02f, 0.08f, 0.07f, 0.09f)
-      drawPartLocal(cubeMesh, 0f, 0.82f, 0.01f, bodyPitchDeg, bodyRollDeg, 0.46f, 0.09f, 0.26f, 0.14f, 0.12f, 0.16f)
-      drawPartLocal(cubeMesh, 0f, 1.10f, 0.13f, bodyPitchDeg, bodyRollDeg, 0.05f, 0.52f, 0.02f, 0.90f, 0.90f, 0.92f)
-      drawPartLocal(sphereMesh, -0.30f, 0.76f, armOffsetZ, bodyPitchDeg, bodyRollDeg, 0.15f, 0.15f, 0.15f, skinR, skinG, skinB)
-      drawPartLocal(sphereMesh, 0.30f, 0.76f, -armOffsetZ, bodyPitchDeg, bodyRollDeg, 0.15f, 0.15f, 0.15f, skinR, skinG, skinB)
+    // Cabelo preto com franja (referencia): topo, franja frontal e laterais curtas
+    drawPartLocal(sphereMesh, 0f, 1.79f, -0.03f, bodyPitchDeg, bodyRollDeg, 0.28f, 0.20f, 0.30f, hairR, hairG, hairB)
+    drawPartLocal(sphereMesh, 0f, 1.76f, 0.09f, bodyPitchDeg, bodyRollDeg, 0.27f, 0.15f, 0.16f, hairR, hairG, hairB)
+    drawPartLocal(cubeMesh, -0.125f, 1.70f, 0.02f, bodyPitchDeg, bodyRollDeg, 0.05f, 0.16f, 0.20f, hairR, hairG, hairB)
+    drawPartLocal(cubeMesh, 0.125f, 1.70f, 0.02f, bodyPitchDeg, bodyRollDeg, 0.05f, 0.16f, 0.20f, hairR, hairG, hairB)
+    // Orelhas com brinco, nariz, olhos, sobrancelhas, boca
+    joint(-0.135f, 1.67f, 0.01f, 0.07f, skinR, skinG, skinB)
+    joint(0.135f, 1.67f, 0.01f, 0.07f, skinR, skinG, skinB)
+    joint(-0.145f, 1.62f, 0.02f, 0.028f, 0.85f, 0.87f, 0.90f)
+    joint(0.145f, 1.62f, 0.02f, 0.028f, 0.85f, 0.87f, 0.90f)
+    drawPartLocal(sphereMesh, 0f, 1.65f, 0.145f, bodyPitchDeg, bodyRollDeg, 0.05f, 0.08f, 0.05f, skinR * 0.94f, skinG * 0.94f, skinB * 0.94f)
+    for (side in floatArrayOf(-1f, 1f)) {
+      drawPartLocal(sphereMesh, side * 0.062f, 1.70f, 0.125f, bodyPitchDeg, bodyRollDeg, 0.055f, 0.04f, 0.03f, 0.96f, 0.95f, 0.94f)
+      drawPartLocal(sphereMesh, side * 0.062f, 1.70f, 0.142f, bodyPitchDeg, bodyRollDeg, 0.028f, 0.03f, 0.02f, 0.10f, 0.07f, 0.05f)
+      drawPartLocal(cubeMesh, side * 0.065f, 1.745f, 0.13f, bodyPitchDeg, bodyRollDeg, 0.075f, 0.018f, 0.02f, hairR, hairG, hairB)
+    }
+    drawPartLocal(cubeMesh, 0f, 1.585f, 0.135f, bodyPitchDeg, bodyRollDeg, 0.07f, 0.016f, 0.02f, 0.45f, 0.26f, 0.24f)
+
+    // Bracos articulados: manga da camiseta, braco, antebraco, mao
+    val armFwd = sin(armSwingDeg * (PI.toFloat() / 180f)) * 0.30f
+    fun arm(side: Float, handY: Float, handZ: Float, tattoo: Boolean) {
+      val shoulderX = side * 0.30f
+      val elbowY = (1.40f + handY) * 0.5f + 0.03f
+      val elbowZ = handZ * 0.45f
+      // Manga oversized ate o cotovelo
+      limb(shoulderX, 1.42f, 0f, elbowY, elbowZ, 0.19f, shirtR, shirtG, shirtB)
+      joint(shoulderX, elbowY, elbowZ, 0.14f, skinR, skinG, skinB)
+      limb(shoulderX, elbowY, elbowZ, handY, handZ, 0.115f, skinR, skinG, skinB)
+      if (tattoo) {
+        // Tatuagem no antebraco (referencia)
+        val ty = (elbowY + handY) * 0.5f
+        val tz = (elbowZ + handZ) * 0.5f
+        limb(shoulderX, ty + 0.09f, tz - 0.02f, ty - 0.09f, tz + 0.02f, 0.122f, 0.18f, 0.17f, 0.19f)
+      }
+      // Mao alongada
+      drawPartLocal(sphereMesh, shoulderX, handY - 0.05f, handZ, bodyPitchDeg, bodyRollDeg, 0.09f, 0.16f, 0.10f, skinR, skinG, skinB)
+    }
+
+    if (weapon != WeaponKind.NONE) {
+      // Braco direito estendido segurando a arma; esquerdo apoia armas longas
+      arm(-1f, 0.92f, armFwd, tattoo = true)
+      val longGun = weapon == WeaponKind.RIFLE || weapon == WeaponKind.SHOTGUN || weapon == WeaponKind.SMG
+      if (longGun) {
+        arm(1f, 1.30f, 0.42f, tattoo = false)
+      }
+      // Mao direita no cabo, arma apontando para frente a partir da mao
+      val handX = 0.30f
+      val handY = 1.36f
+      val handZ = 0.48f
+      limb(handX, 1.42f, 0f, 1.38f, 0.24f, 0.19f, shirtR, shirtG, shirtB)
+      limb(handX, 1.38f, 0.24f, handY, handZ, 0.115f, skinR, skinG, skinB)
+      drawPartLocal(sphereMesh, handX, handY, handZ, bodyPitchDeg, bodyRollDeg, 0.10f, 0.13f, 0.12f, skinR, skinG, skinB)
+      val barrelLen = when (weapon) {
+        WeaponKind.PISTOL -> 0.34f
+        WeaponKind.SMG -> 0.55f
+        WeaponKind.SHOTGUN -> 0.82f
+        WeaponKind.RIFLE -> 0.92f
+        WeaponKind.NONE -> 0f
+      }
+      // Corpo/cano a partir da mao
+      drawPartLocal(cubeMesh, handX, handY + 0.07f, handZ + barrelLen * 0.5f, bodyPitchDeg, bodyRollDeg, 0.07f, 0.11f, barrelLen, 0.09f, 0.09f, 0.11f)
+      // Cabo na mao
+      drawPartLocal(cubeMesh, handX, handY - 0.06f, handZ + 0.02f, bodyPitchDeg + 18f, bodyRollDeg, 0.07f, 0.22f, 0.10f, 0.14f, 0.10f, 0.08f)
+      if (longGun) {
+        // Coronha no ombro + carregador
+        drawPartLocal(cubeMesh, handX, handY + 0.03f, handZ - 0.22f, bodyPitchDeg, bodyRollDeg, 0.08f, 0.16f, 0.34f, 0.12f, 0.09f, 0.07f)
+        drawPartLocal(cubeMesh, handX, handY - 0.10f, handZ + 0.28f, bodyPitchDeg + 12f, bodyRollDeg, 0.06f, 0.26f, 0.09f, 0.10f, 0.10f, 0.12f)
+        drawPartLocal(cubeMesh, handX, handY + 0.16f, handZ + 0.18f, bodyPitchDeg, bodyRollDeg, 0.05f, 0.07f, 0.16f, 0.08f, 0.08f, 0.10f)
+      } else {
+        drawPartLocal(cubeMesh, handX, handY + 0.14f, handZ + barrelLen * 0.55f, bodyPitchDeg, bodyRollDeg, 0.04f, 0.05f, 0.10f, 0.08f, 0.08f, 0.10f)
+      }
+    } else {
+      arm(-1f, 0.92f, armFwd, tattoo = true)
+      arm(1f, 0.92f, -armFwd, tattoo = false)
     }
   }
 

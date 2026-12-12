@@ -109,6 +109,7 @@ class MainActivity : ComponentActivity() {
             onOpenUsername = { gameViewModel.openModal(ActiveModal.USERNAME) },
             onOpenMultiplayer = { gameViewModel.openModal(ActiveModal.MULTIPLAYER) },
             onOpenChat = { gameViewModel.openModal(ActiveModal.CHAT) },
+            onCameraDrag = gameViewModel.simulation::orbitCamera,
           )
 
           activeShop?.let { shop ->
