@@ -78,6 +78,7 @@ data class VehicleState(
 enum class NpcRole {
   PEDESTRIAN,
   CLERK,
+  HOSTILE,
 }
 
 enum class NpcMood {
@@ -107,6 +108,7 @@ data class NpcState(
   val ragdollSpinZ: Float = 0f,
   val patrolWaypoints: List<Vec3> = emptyList(),
   val waypointIdx: Int = 0,
+  val attackCooldown: Float = 0f,
 ) {
   override fun equals(other: Any?): Boolean {
     if (this === other) return true
@@ -223,6 +225,14 @@ data class ProjectedNametag(
   val chatMessage: String? = null,
   val normX: Float,
   val normY: Float,
+  val isHostile: Boolean = false,
+)
+
+/** Rastro visual de um tiro (linha emissiva curta entre atirador e alvo). */
+data class TracerEffect(
+  val from: Vec3,
+  val to: Vec3,
+  val timer: Float,
 )
 
 data class HudSnapshot(

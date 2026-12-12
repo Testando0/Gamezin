@@ -805,46 +805,61 @@ class GhostCityWorld {
       )
     }
 
-    // 12 Walking Citizens strolling through Redland Plaza, sidewalks and new districts
-    val walkRoutes = listOf(
-      listOf(Vec3(-10f, 0f, 18f), Vec3(10f, 0f, 18f), Vec3(10f, 0f, -15f), Vec3(-10f, 0f, -15f)),
-      listOf(Vec3(12f, 0f, -16f), Vec3(-12f, 0f, -16f), Vec3(-12f, 0f, 16f), Vec3(12f, 0f, 16f)),
-      listOf(Vec3(-21f, 0f, -21f), Vec3(21f, 0f, -21f), Vec3(21f, 0f, 21f), Vec3(-21f, 0f, 21f)),
-      listOf(Vec3(21f, 0f, 21f), Vec3(-21f, 0f, 21f), Vec3(-21f, 0f, -21f), Vec3(21f, 0f, -21f)),
-      listOf(Vec3(-36f, 0f, -24f), Vec3(-36f, 0f, 24f)),
-      listOf(Vec3(36f, 0f, 24f), Vec3(36f, 0f, -24f)),
-      // Novos bairros de Redland: Morro, Parque, Posto e Ponte Vermelha
-      listOf(Vec3(48f, 0f, 40f), Vec3(56f, 0f, 48f), Vec3(48f, 0f, 56f), Vec3(40f, 0f, 48f)),
-      listOf(Vec3(-58f, 0f, 22f), Vec3(-58f, 0f, 36f), Vec3(-48f, 0f, 36f), Vec3(-48f, 0f, 22f)),
-      listOf(Vec3(-55f, 0f, -55f), Vec3(55f, 0f, -55f), Vec3(55f, 0f, 55f), Vec3(-55f, 0f, 55f)),
-      listOf(Vec3(-20f, 0f, 52f), Vec3(20f, 0f, 52f), Vec3(20f, 0f, 64f), Vec3(-20f, 0f, 64f)),
-      listOf(Vec3(-24f, 0f, -36f), Vec3(24f, 0f, -36f)),
-      listOf(Vec3(24f, 0f, 36f), Vec3(-24f, 0f, 36f)),
+    // Apenas 6 NPCs nomeados passeando por Redland (pedidos pelo Redzin).
+    // A Sexta Feira e HOSTILE: revoltada, armada, ataca todos menos o Redzin.
+    data class NamedNpc(
+      val id: String,
+      val name: String,
+      val role: NpcRole,
+      val shirt: FloatArray,
+      val pants: FloatArray,
+      val hair: FloatArray,
+      val route: List<Vec3>,
     )
-    val shirts = listOf(
-      floatArrayOf(0.85f, 0.28f, 0.34f),
-      floatArrayOf(0.24f, 0.56f, 0.86f),
-      floatArrayOf(0.92f, 0.72f, 0.24f),
-      floatArrayOf(0.32f, 0.74f, 0.52f),
-      floatArrayOf(0.76f, 0.44f, 0.84f),
-      floatArrayOf(0.92f, 0.92f, 0.94f),
-      floatArrayOf(0.22f, 0.72f, 0.78f),
-      floatArrayOf(0.90f, 0.48f, 0.26f),
+    val namedNpcs = listOf(
+      NamedNpc(
+        "npc_crisalida_max", "Crisálida Max", NpcRole.PEDESTRIAN,
+        floatArrayOf(0.92f, 0.72f, 0.20f), floatArrayOf(0.16f, 0.16f, 0.22f), floatArrayOf(0.18f, 0.12f, 0.09f),
+        listOf(Vec3(-10f, 0f, 18f), Vec3(10f, 0f, 18f), Vec3(10f, 0f, -15f), Vec3(-10f, 0f, -15f)),
+      ),
+      NamedNpc(
+        "npc_crisalida_onix", "Crisálida Ônix", NpcRole.PEDESTRIAN,
+        floatArrayOf(0.14f, 0.12f, 0.20f), floatArrayOf(0.10f, 0.10f, 0.14f), floatArrayOf(0.08f, 0.07f, 0.10f),
+        listOf(Vec3(12f, 0f, -16f), Vec3(-12f, 0f, -16f), Vec3(-12f, 0f, 16f), Vec3(12f, 0f, 16f)),
+      ),
+      NamedNpc(
+        "npc_crisalida_safira", "Crisálida Safira", NpcRole.PEDESTRIAN,
+        floatArrayOf(0.16f, 0.38f, 0.86f), floatArrayOf(0.14f, 0.20f, 0.34f), floatArrayOf(0.10f, 0.10f, 0.16f),
+        listOf(Vec3(-21f, 0f, -21f), Vec3(21f, 0f, -21f), Vec3(21f, 0f, 21f), Vec3(-21f, 0f, 21f)),
+      ),
+      NamedNpc(
+        "npc_crisalida_rubi", "Crisálida Rubi", NpcRole.PEDESTRIAN,
+        floatArrayOf(0.82f, 0.14f, 0.26f), floatArrayOf(0.22f, 0.10f, 0.16f), floatArrayOf(0.30f, 0.10f, 0.12f),
+        listOf(Vec3(21f, 0f, 21f), Vec3(-21f, 0f, 21f), Vec3(-21f, 0f, -21f), Vec3(21f, 0f, -21f)),
+      ),
+      NamedNpc(
+        "npc_sexta_feira", "Sexta Feira", NpcRole.HOSTILE,
+        floatArrayOf(0.10f, 0.10f, 0.12f), floatArrayOf(0.12f, 0.10f, 0.14f), floatArrayOf(0.55f, 0.10f, 0.16f),
+        listOf(Vec3(0f, 0f, 12f), Vec3(8f, 0f, 0f), Vec3(0f, 0f, -12f), Vec3(-8f, 0f, 0f)),
+      ),
+      NamedNpc(
+        "npc_crisalida_coral", "Crisálida Coral", NpcRole.PEDESTRIAN,
+        floatArrayOf(0.98f, 0.48f, 0.38f), floatArrayOf(0.92f, 0.88f, 0.84f), floatArrayOf(0.42f, 0.26f, 0.16f),
+        listOf(Vec3(-36f, 0f, -24f), Vec3(-36f, 0f, 24f), Vec3(36f, 0f, 24f), Vec3(36f, 0f, -24f)),
+      ),
     )
-
-    for (i in walkRoutes.indices) {
-      val route = walkRoutes[i]
+    for (named in namedNpcs) {
       list += NpcState(
-        id = "npc_ped_$i",
-        name = "Cidadão ${i + 1}",
-        role = NpcRole.PEDESTRIAN,
-        position = route[0],
+        id = named.id,
+        name = named.name,
+        role = named.role,
+        position = named.route[0],
         yawDeg = 0f,
-        shirtColor = shirts[i % shirts.size],
-        pantsColor = floatArrayOf(0.18f, 0.22f, 0.30f),
-        hairColor = if (i % 2 == 0) floatArrayOf(0.18f, 0.12f, 0.09f) else floatArrayOf(0.45f, 0.32f, 0.18f),
-        patrolWaypoints = route,
-        waypointIdx = 1 % route.size,
+        shirtColor = named.shirt,
+        pantsColor = named.pants,
+        hairColor = named.hair,
+        patrolWaypoints = named.route,
+        waypointIdx = 1 % named.route.size,
       )
     }
 

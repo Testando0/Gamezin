@@ -144,7 +144,7 @@ fun RemotePlayerNametagsOverlay(nametags: List<ProjectedNametag>) {
         Surface(
           color = Color(0xCC0D1119),
           shape = RoundedCornerShape(999.dp),
-          modifier = Modifier.border(1.dp, RedgovCyan.copy(alpha = 0.85f), RoundedCornerShape(999.dp)),
+          modifier = Modifier.border(1.dp, (if (tag.isHostile) Color(0xFFFF3B47) else RedgovCyan).copy(alpha = 0.9f), RoundedCornerShape(999.dp)),
         ) {
           Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -154,12 +154,12 @@ fun RemotePlayerNametagsOverlay(nametags: List<ProjectedNametag>) {
               modifier = Modifier
                 .size(6.dp)
                 .clip(CircleShape)
-                .background(RedgovEmerald),
+                .background(if (tag.isHostile) Color(0xFFFF3B47) else RedgovEmerald),
             )
             Spacer(modifier = Modifier.width(5.dp))
             Text(
               text = tag.username,
-              color = Color.White,
+              color = if (tag.isHostile) Color(0xFFFF8A92) else Color.White,
               fontSize = 11.sp,
               fontWeight = FontWeight.Bold,
               maxLines = 1,

@@ -14,6 +14,7 @@ import com.example.engine.math.Mat4
 import com.example.engine.math.Vec3
 import com.example.game.model.MaterialKind
 import com.example.game.model.NpcMood
+import com.example.game.model.NpcRole
 import com.example.game.model.NpcState
 import com.example.game.model.PlayerPosture
 import com.example.game.model.PlayerState
@@ -28,9 +29,11 @@ import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 class GhostCityRenderer(
   private val context: Context,
@@ -523,6 +526,18 @@ class GhostCityRenderer(
       renderRemotePlayer(rp, preset.useFastShader, simplified)
     }
 
+    // Rastros dos tiros da Sexta Feira
+    for (tracer in frame.tracers) {
+      val mx = (tracer.from.x + tracer.to.x) * 0.5f
+      val my = (tracer.from.y + tracer.to.y) * 0.5f
+      val mz2 = (tracer.from.z + tracer.to.z) * 0.5f
+      val tdx = tracer.to.x - tracer.from.x
+      val tdz = tracer.to.z - tracer.from.z
+      val len = sqrt(tdx * tdx + tdz * tdz).coerceAtLeast(0.1f)
+      val yaw = atan2(tdx, tdz) * (180f / PI.toFloat())
+      drawPart(cubeMesh, mx, my, mz2, 0f, yaw, 0f, 0.045f, 0.045f, len, 1.0f, 0.78f, 0.30f, MaterialKind.EMISSIVE_NEON, 1.2f)
+    }
+
     if (frame.player.vehicleId == null) {
       renderProtagonist(frame.player)
     }
@@ -807,7 +822,11 @@ class GhostCityRenderer(
       speedSq > 0.04f -> sin(npc.animTime * (if (npc.mood == NpcMood.SCARED) 11f else 6.2f)) * 26f
       else -> 0f
     }
-    val armSwing = if (npc.mood == NpcMood.SCARED) -120f + sin(npc.animTime * 12f) * 20f else -legSwing * 0.8f
+    val armSwing = when {
+      npc.role == NpcRole.HOSTILE && npc.mood != NpcMood.RAGDOLL -> -78f
+      npc.mood == NpcMood.SCARED -> -120f + sin(npc.animTime * 12f) * 20f
+      else -> -legSwing * 0.8f
+    }
     val pitch = if (npc.mood == NpcMood.RAGDOLL) 88f + npc.ragdollSpinX else 0f
     val roll = if (npc.mood == NpcMood.RAGDOLL) npc.ragdollSpinZ else 0f
     val rootY = if (npc.mood == NpcMood.RAGDOLL && npc.position.y <= 0.05f) npc.position.y + 0.24f else npc.position.y
@@ -831,6 +850,18 @@ class GhostCityRenderer(
       isHandsomeProtagonist = false,
       simplifiedLod = simplifiedLod,
     )
+
+    if (npc.role == NpcRole.HOSTILE && npc.mood != NpcMood.RAGDOLL) {
+      val rad = npc.yawDeg * (PI.toFloat() / 180f)
+      val sinY = sin(rad)
+      val cosY = cos(rad)
+      // Pistola na mao direita, apontando para frente
+      val gx = npc.position.x + 0.34f * cosY + 0.55f * sinY
+      val gz = npc.position.z - 0.34f * sinY + 0.55f * cosY
+      drawPart(cubeMesh, gx, npc.position.y + 1.32f, gz, 0f, npc.yawDeg, 0f, 0.09f, 0.14f, 0.52f, 0.10f, 0.10f, 0.13f, MaterialKind.CAR_METALLIC, 0f)
+      drawPart(cubeMesh, gx - 0.18f * sinY, npc.position.y + 1.18f, gz - 0.18f * cosY, 0f, npc.yawDeg, 0f, 0.09f, 0.26f, 0.12f, 0.16f, 0.10f, 0.10f, MaterialKind.MATTE_PLASTER, 0f)
+      drawPart(cubeMesh, gx + 0.28f * sinY, npc.position.y + 1.34f, gz + 0.28f * cosY, 0f, npc.yawDeg, 0f, 0.07f, 0.07f, 0.10f, 1.0f, 0.22f, 0.22f, MaterialKind.EMISSIVE_NEON, 0.7f)
+    }
   }
 
   private fun renderRemotePlayer(rp: RemotePlayerState, fastMode: Boolean, simplifiedLod: Boolean) {
@@ -917,12 +948,29 @@ class GhostCityRenderer(
   }
 
   private fun updateProjectedNametags(frame: GameSimulation.RenderFrame, viewDist: Float) {
-    if (frame.remotePlayers.isEmpty()) {
-      simulation.updateProjectedNametags(emptyList())
-      return
-    }
     val maxDistSq = viewDist * viewDist
-    val out = ArrayList<ProjectedNametag>(frame.remotePlayers.size)
+    val out = ArrayList<ProjectedNametag>(frame.remotePlayers.size + frame.npcs.size)
+    for (npc in frame.npcs) {
+      if (npc.role == NpcRole.CLERK) continue
+      val dx = npc.position.x - frame.cameraPos.x
+      val dz = npc.position.z - frame.cameraPos.z
+      if (dx * dx + dz * dz > maxDistSq) continue
+      val headY = npc.position.y + if (npc.mood == NpcMood.RAGDOLL) 1.15f else 2.25f
+      val clipX = viewProjMatrix[0] * npc.position.x + viewProjMatrix[4] * headY + viewProjMatrix[8] * npc.position.z + viewProjMatrix[12]
+      val clipY = viewProjMatrix[1] * npc.position.x + viewProjMatrix[5] * headY + viewProjMatrix[9] * npc.position.z + viewProjMatrix[13]
+      val clipW = viewProjMatrix[3] * npc.position.x + viewProjMatrix[7] * headY + viewProjMatrix[11] * npc.position.z + viewProjMatrix[15]
+      if (clipW <= 0.15f) continue
+      val ndcX = clipX / clipW
+      val ndcY = clipY / clipW
+      if (ndcX < -1.1f || ndcX > 1.1f || ndcY < -1.1f || ndcY > 1.1f) continue
+      out += ProjectedNametag(
+        playerId = npc.id,
+        username = npc.name,
+        normX = ndcX * 0.5f + 0.5f,
+        normY = 0.5f - ndcY * 0.5f,
+        isHostile = npc.role == NpcRole.HOSTILE,
+      )
+    }
     for (rp in frame.remotePlayers) {
       val dx = rp.position.x - frame.cameraPos.x
       val dz = rp.position.z - frame.cameraPos.z

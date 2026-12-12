@@ -21,6 +21,7 @@ import com.example.game.model.PlayerState
 import com.example.game.model.ProjectedNametag
 import com.example.game.model.RemotePlayerState
 import com.example.game.model.ShopDefinition
+import com.example.game.model.TracerEffect
 import com.example.game.model.ShopItem
 import com.example.game.model.VehicleState
 import com.example.game.multiplayer.ChatMessage
@@ -50,6 +51,7 @@ class GameSimulation(
     val vehicles: List<VehicleState>,
     val npcs: List<NpcState>,
     val remotePlayers: List<RemotePlayerState>,
+    val tracers: List<TracerEffect>,
     val cameraPos: Vec3,
     val cameraTarget: Vec3,
     val graphicsPreset: GraphicsPreset,
@@ -259,6 +261,7 @@ class GameSimulation(
   private val frameVehiclesBuffer = ArrayList<VehicleState>(8)
   private val frameNpcsBuffer = ArrayList<NpcState>(16)
   private val frameRemotePlayersBuffer = ArrayList<RemotePlayerState>(16)
+  private val tracers = ArrayList<TracerEffect>()
   private var hasInitializedPreset = false
 
   private fun shirtColorFromName(name: String): FloatArray {
@@ -603,6 +606,7 @@ class GameSimulation(
         updatePlayer(dt)
         updateVehicles(dt)
         updateNpcs(dt)
+        updateTracers(dt)
         updateHungerAndHealth(dt)
       }
 
@@ -628,6 +632,7 @@ class GameSimulation(
         vehicles = frameVehiclesBuffer,
         npcs = frameNpcsBuffer,
         remotePlayers = frameRemotePlayersBuffer,
+        tracers = ArrayList(tracers),
         cameraPos = smoothCamPos,
         cameraTarget = smoothCamTarget,
         graphicsPreset = graphicsPreset,
@@ -968,7 +973,7 @@ class GameSimulation(
   private fun scareNpcsAround(origin: Vec3, radius: Float) {
     for (i in npcs.indices) {
       val npc = npcs[i]
-      if (npc.role == NpcRole.CLERK || npc.mood == NpcMood.RAGDOLL) continue
+      if (npc.role == NpcRole.CLERK || npc.role == NpcRole.HOSTILE || npc.mood == NpcMood.RAGDOLL) continue
       val dist = npc.position.xzDistanceTo(origin)
       if (dist < radius) {
         val away = (npc.position - origin).normalized()
@@ -995,6 +1000,11 @@ class GameSimulation(
           npc.yawDeg
         }
         npcs[i] = npc.copy(yawDeg = lerpAngleDeg(npc.yawDeg, targetYaw, dt * 5f), animTime = npc.animTime + dt)
+        continue
+      }
+
+      if (npc.role == NpcRole.HOSTILE && npc.mood != NpcMood.RAGDOLL) {
+        npcs[i] = updateHostileNpc(i, npc, dt)
         continue
       }
 
@@ -1053,7 +1063,7 @@ class GameSimulation(
           val remaining = npc.ragdollTimer - dt
           npc = if (remaining <= 0f) {
             npc.copy(
-              position = Vec3(nx, ground, nz),
+              position = if (npc.health <= 0f) npc.homePosition else Vec3(nx, ground, nz),
               velocity = Vec3.ZERO,
               mood = NpcMood.CALM,
               health = 100f,
@@ -1129,6 +1139,124 @@ class GameSimulation(
       }
       npcs[i] = npc
     }
+  }
+
+  private fun updateTracers(dt: Float) {
+    if (tracers.isEmpty()) return
+    val alive = tracers.mapNotNull { t ->
+      val remaining = t.timer - dt
+      if (remaining <= 0f) null else t.copy(timer = remaining)
+    }
+    tracers.clear()
+    tracers.addAll(alive)
+  }
+
+  /**
+   * Sexta Feira: revoltada e armada. Persegue e atira nos outros NPCs
+   * nomeados e em jogadores, MENOS em quem se chama Redzin. Atendentes
+   * das lojas sao poupados para as lojas continuarem funcionando.
+   */
+  private fun updateHostileNpc(index: Int, npc: NpcState, dt: Float): NpcState {
+    var targetPos: Vec3? = null
+    var targetNpcIndex = -1
+    var targetIsLocalPlayer = false
+    var bestDist = Float.MAX_VALUE
+
+    for (j in npcs.indices) {
+      if (j == index) continue
+      val other = npcs[j]
+      if (other.role != NpcRole.PEDESTRIAN || other.mood == NpcMood.RAGDOLL) continue
+      val d = npc.position.xzDistanceTo(other.position)
+      if (d < bestDist) {
+        bestDist = d
+        targetPos = other.position
+        targetNpcIndex = j
+        targetIsLocalPlayer = false
+      }
+    }
+    if (!playerUsername.equals("Redzin", ignoreCase = true) && player.vehicleId == null) {
+      val d = npc.position.xzDistanceTo(player.position)
+      if (d < bestDist) {
+        bestDist = d
+        targetPos = player.position
+        targetNpcIndex = -1
+        targetIsLocalPlayer = true
+      }
+    }
+    for (rp in remotePlayers.values) {
+      if (rp.username.equals("Redzin", ignoreCase = true) || rp.isInVehicle) continue
+      val d = npc.position.xzDistanceTo(rp.position)
+      if (d < bestDist) {
+        bestDist = d
+        targetPos = rp.position
+        targetNpcIndex = -1
+        targetIsLocalPlayer = false
+      }
+    }
+
+    val target = targetPos ?: return npc.copy(animTime = npc.animTime + dt)
+    val dx = target.x - npc.position.x
+    val dz = target.z - npc.position.z
+    val dist = sqrt(dx * dx + dz * dz).coerceAtLeast(0.01f)
+    val yaw = lerpAngleDeg(npc.yawDeg, atan2(dx, dz) * (180f / PI.toFloat()), dt * 10f)
+
+    var nx = npc.position.x
+    var nz = npc.position.z
+    var vx = 0f
+    var vz = 0f
+    if (dist > 8f) {
+      val chaseSpeed = 3.6f
+      vx = (dx / dist) * chaseSpeed
+      vz = (dz / dist) * chaseSpeed
+      nx = clamp(nx + vx * dt, -52f, 52f)
+      nz = clamp(nz + vz * dt, -52f, 52f)
+      for (box in world.solidColliders) {
+        val res = box.resolveCircleXZ(nx, nz, 0.35f, 0f, 1.7f)
+        if (res != null) { nx = res.x; nz = res.y }
+      }
+    }
+
+    var cooldown = npc.attackCooldown - dt
+    if (dist <= 14f && cooldown <= 0f) {
+      cooldown = 0.85f
+      val from = Vec3(nx + (dx / dist) * 0.55f, npc.position.y + 1.35f, nz + (dz / dist) * 0.55f)
+      val to = Vec3(target.x, target.y + 1.15f, target.z)
+      tracers.add(TracerEffect(from = from, to = to, timer = 0.12f))
+      sfx.playImpactHit()
+      if (targetNpcIndex >= 0) {
+        val victim = npcs[targetNpcIndex]
+        val newHealth = victim.health - 34f
+        npcs[targetNpcIndex] = if (newHealth <= 0f) {
+          showToast("Sexta Feira derrubou ${victim.name}!")
+          victim.copy(
+            health = 0f,
+            mood = NpcMood.RAGDOLL,
+            ragdollTimer = 5f,
+            velocity = Vec3((dx / dist) * 4f, 3.5f, (dz / dist) * 4f),
+            ragdollSpinX = 30f,
+            ragdollSpinZ = 40f,
+          )
+        } else {
+          victim.copy(
+            health = newHealth,
+            mood = NpcMood.SCARED,
+            scareTimer = 2.2f,
+            velocity = Vec3((dx / dist) * 5.2f, 1.6f, (dz / dist) * 5.2f),
+          )
+        }
+      } else if (targetIsLocalPlayer) {
+        player = player.copy(health = max(0f, player.health - 9f))
+        showToast("Sexta Feira esta atirando em voce!")
+      }
+    }
+
+    return npc.copy(
+      position = Vec3(nx, getGroundHeight(nx, nz), nz),
+      velocity = Vec3(vx, 0f, vz),
+      yawDeg = yaw,
+      attackCooldown = cooldown,
+      animTime = npc.animTime + dt,
+    )
   }
 
   private fun updateHungerAndHealth(dt: Float) {
@@ -1401,7 +1529,7 @@ class GameSimulation(
       }
     }
     for (npc in npcs) {
-      if (npc.role == NpcRole.PEDESTRIAN) {
+      if (npc.role == NpcRole.PEDESTRIAN || npc.role == NpcRole.HOSTILE) {
         markers += MinimapMarker(npc.position.x, npc.position.z, MarkerKind.NPC)
       }
     }
