@@ -97,7 +97,7 @@ class GameSimulation(
 
   // Camera orbital spring-arm state
   private var cameraYawDeg = 0f
-  private var cameraPitchDeg = 16f
+  private var cameraPitchDeg = 9f
   private var smoothCamPos = Vec3(0f, 3.0f, 20.5f)
   private var smoothCamTarget = Vec3(0f, 1.45f, 15.5f)
 
@@ -2968,20 +2968,20 @@ class GameSimulation(
     val isDriving = player.vehicleId != null // motorista ou passageiro
     val isSitting = player.benchId != null
     val focusHeight = when {
-      isDriving -> 1.45f
-      player.posture == PlayerPosture.SWIMMING -> 0.95f
-      isSitting -> 1.15f
-      player.isProne -> 0.50f
-      player.isCrouching -> 1.05f
-      else -> 1.45f
+      isDriving -> 1.35f
+      player.posture == PlayerPosture.SWIMMING -> 0.75f
+      isSitting -> 1.05f
+      player.isProne -> 0.45f
+      player.isCrouching -> 1.00f
+      else -> 1.52f
     }
     val desiredTarget = Vec3(player.position.x, player.position.y + focusHeight, player.position.z)
     val desiredArmDist = when {
-      isDriving && nitroActive -> 8.6f // nitro: camera recua (sensacao de velocidade)
-      isDriving -> 6.8f
-      player.posture == PlayerPosture.SWIMMING -> 5.6f
-      isSitting -> 4.3f
-      else -> 4.9f
+      isDriving && nitroActive -> 7.2f // nitro: camera recua (sensacao de velocidade)
+      isDriving -> 5.6f
+      player.posture == PlayerPosture.SWIMMING -> 4.0f
+      isSitting -> 3.2f
+      else -> 3.05f // camera perto estilo Rio Rise: personagem grande na tela
     }
 
     val yawRad = cameraYawDeg * (PI.toFloat() / 180f)
