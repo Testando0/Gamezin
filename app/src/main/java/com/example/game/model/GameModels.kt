@@ -161,19 +161,31 @@ object VehicleSeats {
     val count = seatCount(kind)
     val s = seat.coerceIn(0, count - 1)
     // Cabine: frente/traseira/terceira fileira + altura do assento por tipo.
+    // 2.7: calibrado pela altura real de cada modelo (CarModelCatalog:
+    // teto = groundClearance + height) e pela pose sentada medida no
+    // asset (topo da cabeca 1.31 * escala 0.92 = 1.20 acima da raiz):
+    // seatY deixa o topo ~0.20 abaixo do teto e o lateral mantem
+    // ombro/mao (x max 0.38) dentro da largura (meia-largura 0.87-0.96).
+    // sedan/policia/suv/luxo teto 1.66 -> topo 1.44; esportivo 1.52 ->
+    // 1.32; corrida 1.06 (cockpit aberto) -> 0.92; van 1.73 -> 1.50;
+    // caminhao 1.66 -> 1.44; taxi 1.92 -> 1.52; entrega/bombeiro/
+    // ambulancia teto da cabine ~1.9 -> 1.54.
     val (frontZ, rearZ, thirdZ, seatY, lateral) = when (kind) {
       VehicleKind.RACE, VehicleKind.RACE_FUTURE ->
-        SeatGeom(0.02f, -0.85f, -1.55f, -0.10f, 0.34f)
+        SeatGeom(-0.02f, -0.85f, -1.55f, -0.28f, 0.26f)
       VehicleKind.SPORT_COUPE, VehicleKind.HATCHBACK ->
-        SeatGeom(0.22f, -0.72f, -1.45f, 0.02f, 0.40f)
+        SeatGeom(0.18f, -0.72f, -1.45f, 0.12f, 0.32f)
       VehicleKind.SUV, VehicleKind.LUXURY_SUV ->
-        SeatGeom(0.34f, -0.68f, -1.45f, 0.14f, 0.42f)
-      VehicleKind.VAN, VehicleKind.DELIVERY, VehicleKind.AMBULANCE,
-      VehicleKind.FIRETRUCK ->
-        SeatGeom(0.72f, -0.28f, -1.28f, 0.18f, 0.42f)
+        SeatGeom(0.30f, -0.68f, -1.45f, 0.24f, 0.36f)
+      VehicleKind.VAN ->
+        SeatGeom(0.68f, -0.28f, -1.28f, 0.30f, 0.36f)
+      VehicleKind.DELIVERY, VehicleKind.AMBULANCE, VehicleKind.FIRETRUCK ->
+        SeatGeom(0.72f, -0.28f, -1.28f, 0.34f, 0.36f)
       VehicleKind.TRUCK ->
-        SeatGeom(0.78f, -0.30f, -1.30f, 0.16f, 0.48f)
-      else -> SeatGeom(0.26f, -0.78f, -1.50f, 0.08f, 0.42f)
+        SeatGeom(0.72f, -0.30f, -1.30f, 0.24f, 0.36f)
+      VehicleKind.TAXI_SEDAN ->
+        SeatGeom(0.26f, -0.78f, -1.50f, 0.32f, 0.34f)
+      else -> SeatGeom(0.22f, -0.78f, -1.50f, 0.24f, 0.34f)
     }
     return when {
       count == 3 -> when (s) { // caminhao: banco corrido da cabine
@@ -248,12 +260,15 @@ data class NpcState(
   val patrolWaypoints: List<Vec3> = emptyList(),
   val waypointIdx: Int = 0,
   val attackCooldown: Float = 0f,
-  // IA defensiva da Sexta Feira
+  // Revide (2.7): so contra quem atirou/atropelou, por tempo limitado
   val dodgeTimer: Float = 0f,
   val dodgeCooldown: Float = 0f,
   val dodgeDirX: Float = 0f,
   val dodgeDirZ: Float = 0f,
   val aggroTimer: Float = 0f,
+  // 2.7: quem provocou (atirou/atropelou): "player" = jogador local,
+  // outro valor = id do jogador remoto. null = ninguem (passeando).
+  val aggroTargetId: String? = null,
   val sinceHitTimer: Float = 99f,
   val strafeDir: Float = 1f,
   // 2.6: NPC acompanhante sentado num carro (so existe neste cliente)

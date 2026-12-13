@@ -665,7 +665,8 @@ class GameSimulation(
   /**
    * Jogador atira com a arma comprada. Mira assistida: alvo e o NPC
    * (menos atendentes) mais perto dentro do alcance e do cone da camera.
-   * A Sexta Feira desvia de parte dos tiros e revida em quem atira nela.
+   * 2.7: ninguem comeca briga. Quem leva tiro (ou desvia dele) revida
+   * SO contra o atirador, por tempo limitado; atendente foge.
    */
   fun shootWeapon() {
     synchronized(stateLock) {
@@ -706,7 +707,7 @@ class GameSimulation(
         if (dist > weapon.rangeM || dist < 0.5f) continue
         val dot = (dx * aimX + dz * aimZ) / dist
         if (dot < 0.55f) continue // cone de mira ~56 graus
-        val score = dist - dot * 8f - if (npc.role == NpcRole.HOSTILE) 4f else 0f
+        val score = dist - dot * 8f
         if (score < bestScore) {
           bestScore = score
           bestIdx = i
@@ -761,11 +762,12 @@ class GameSimulation(
           dodgeCooldown = 1.1f,
           dodgeDirX = perpX,
           dodgeDirZ = perpZ,
-          aggroTimer = if (target.role == NpcRole.HOSTILE) 25f else target.aggroTimer,
+          aggroTimer = if (target.role == NpcRole.HOSTILE) 18f else 10f,
+          aggroTargetId = "player",
           sinceHitTimer = 0f,
           strafeDir = side,
         )
-        if (target.role == NpcRole.HOSTILE) showToast("Sexta Feira desviou do tiro!")
+        showToast("${target.name} desviou do tiro e vai revidar!")
         return
       }
 
@@ -784,16 +786,18 @@ class GameSimulation(
           ragdollSpinX = 30f,
           ragdollSpinZ = 40f,
           aggroTimer = 0f,
+          aggroTargetId = null,
           sinceHitTimer = 0f,
         )
       } else {
-        if (target.role == NpcRole.HOSTILE) showToast("Acertou a Sexta Feira! Ela vai revidar...")
+        showToast("Acertou ${target.name}! Ela vai revidar...")
         target.copy(
           health = newHealth,
-          mood = if (target.role == NpcRole.HOSTILE) target.mood else NpcMood.SCARED,
-          scareTimer = 2.2f,
+          mood = NpcMood.CALM,
+          scareTimer = 0f,
           velocity = Vec3(dirX * 3.5f, 1.2f, dirZ * 3.5f),
-          aggroTimer = if (target.role == NpcRole.HOSTILE) 25f else target.aggroTimer,
+          aggroTimer = if (target.role == NpcRole.HOSTILE) 18f else 10f,
+          aggroTargetId = "player",
           sinceHitTimer = 0f,
           dodgeTimer = if (target.role == NpcRole.HOSTILE) 0.35f else target.dodgeTimer,
           dodgeDirX = -dirZ,
@@ -807,7 +811,9 @@ class GameSimulation(
   fun orbitCamera(deltaX: Float, deltaY: Float) {
     synchronized(stateLock) {
       cameraYawDeg = wrapAngleDeg(cameraYawDeg - deltaX * 0.24f)
-      cameraPitchDeg = clamp(cameraPitchDeg + deltaY * 0.18f, -8f, 58f)
+      // 2.7: arrastar p/ cima abaixa a camera e olha p/ o ceu (-38);
+      // arrastar p/ baixo sobe a camera (65, vista de cima).
+      cameraPitchDeg = clamp(cameraPitchDeg + deltaY * 0.18f, -38f, 65f)
     }
   }
 
@@ -2420,7 +2426,7 @@ class GameSimulation(
   private fun scareNpcsAround(origin: Vec3, radius: Float) {
     for (i in npcs.indices) {
       val npc = npcs[i]
-      if (npc.role == NpcRole.CLERK || npc.role == NpcRole.HOSTILE || npc.mood == NpcMood.RAGDOLL) continue
+      if (npc.role == NpcRole.CLERK || npc.aggroTimer > 0f || npc.mood == NpcMood.RAGDOLL) continue
       if (npc.vehicleId != null) continue
       val dist = npc.position.xzDistanceTo(origin)
       if (dist < radius) {
@@ -2488,9 +2494,11 @@ class GameSimulation(
       }
 
       // Timers da IA defensiva + regeneracao da Sexta Feira fora de combate
+      val nextAggro = max(0f, npc.aggroTimer - dt)
       npc = npc.copy(
         dodgeCooldown = max(0f, npc.dodgeCooldown - dt),
-        aggroTimer = max(0f, npc.aggroTimer - dt),
+        aggroTimer = nextAggro,
+        aggroTargetId = if (nextAggro <= 0f) null else npc.aggroTargetId,
         sinceHitTimer = npc.sinceHitTimer + dt,
         health = if (npc.role == NpcRole.HOSTILE && npc.mood != NpcMood.RAGDOLL && npc.sinceHitTimer > 8f) {
           (npc.health + 5f * dt).coerceAtMost(100f)
@@ -2519,7 +2527,6 @@ class GameSimulation(
                 dodgeCooldown = 1.4f,
                 dodgeDirX = -carDirZ * side,
                 dodgeDirZ = carDirX * side,
-                aggroTimer = if (v.isOccupiedByPlayer) 25f else npc.aggroTimer,
                 sinceHitTimer = 0f,
               )
               if (v.isOccupiedByPlayer) showToast("Sexta Feira pulou para fora do caminho do carro!")
@@ -2540,17 +2547,21 @@ class GameSimulation(
               velocity = Vec3((impactDirX / norm) * launchSpeed, clamp(vSpeed * 0.42f, 3.2f, 7.5f), (impactDirZ / norm) * launchSpeed),
               ragdollSpinX = 25f,
               ragdollSpinZ = 35f,
-              aggroTimer = if (v.isOccupiedByPlayer && npc.role == NpcRole.HOSTILE) 25f else npc.aggroTimer,
+              // 2.7: revida so contra o motorista que atropelou
+              aggroTimer = if (v.isOccupiedByPlayer || v.remoteDriverId != null) {
+                if (npc.role == NpcRole.HOSTILE) 18f else 10f
+              } else npc.aggroTimer,
+              aggroTargetId = when {
+                v.isOccupiedByPlayer -> "player"
+                v.remoteDriverId != null -> v.remoteDriverId
+                else -> npc.aggroTargetId
+              },
               sinceHitTimer = 0f,
             )
             sfx.playImpactHit()
             if (v.isOccupiedByPlayer) {
               showToast(
-                if (npc.role == NpcRole.HOSTILE) {
-                  "Voce atropelou a Sexta Feira! (${(vSpeed * 3.6f).toInt()} km/h)"
-                } else {
-                  "Atropelamento! (${(vSpeed * 3.6f).toInt()} km/h)"
-                }
+                "Voce atropelou ${npc.name}! (${(vSpeed * 3.6f).toInt()} km/h) Ela vai revidar..."
               )
             }
             break
@@ -2558,8 +2569,12 @@ class GameSimulation(
         }
       }
 
-      if (npc.role == NpcRole.HOSTILE && npc.mood != NpcMood.RAGDOLL) {
-        npcs[i] = updateHostileNpc(i, npc, dt)
+      // 2.7: sem provocacao, todo mundo passeia (inclusive a Sexta).
+      // Com aggro, revida SO contra quem atirou/atropelou.
+      if (npc.aggroTimer > 0f && npc.aggroTargetId != null &&
+        npc.mood != NpcMood.RAGDOLL && npc.role != NpcRole.CLERK
+      ) {
+        npcs[i] = updateRetaliationNpc(i, npc, dt)
         continue
       }
 
@@ -2713,61 +2728,37 @@ class GameSimulation(
   }
 
   /**
-   * Sexta Feira: revoltada, armada e ESPERTA.
-   * - Persegue e atira nos outros NPCs e jogadores, MENOS no Redzin...
-   * - ...a menos que o Redzin atire nela ou tente atropelar: ai ela revida
-   *   (aggro), mesmo com ele dentro do carro.
-   * - Desvia de tiros e de carros, faz strafe/ziguezague, recua quando o
-   *   jogador armado chega perto e procura cobertura atras de predios
-   *   quando esta machucada, atirando de la.
-   * Atendentes das lojas sao poupados.
+   * 2.7: revide, e SO revide. Ninguem comeca briga: a Sexta Feira
+   * passeia desarmada como todo mundo e so saca a pistola contra quem
+   * atirou nela ou a atropelou (aggroTargetId), por tempo limitado.
+   * Crisalidas revidam fraco (tiro lento, pouco dano, mantem distancia
+   * e foge se estiver muito machucada); a Sexta revida forte, com
+   * esquiva/strafe/cobertura. Transeunte nunca e alvo. Atendente foge
+   * (nem entra aqui: CLERK e excluido no chamador).
    */
-  private fun updateHostileNpc(index: Int, npc: NpcState, dt: Float): NpcState {
+  private fun updateRetaliationNpc(index: Int, npc: NpcState, dt: Float): NpcState {
+    val strong = npc.role == NpcRole.HOSTILE
     var targetPos: Vec3? = null
-    var targetNpcIndex = -1
     var targetIsLocalPlayer = false
-    var bestDist = Float.MAX_VALUE
 
-    val aggroOnPlayer = npc.aggroTimer > 0f
-    if (aggroOnPlayer) {
-      targetPos = player.position
-      targetIsLocalPlayer = true
-      bestDist = npc.position.xzDistanceTo(player.position)
-    } else {
-      for (j in npcs.indices) {
-        if (j == index) continue
-        val other = npcs[j]
-        if (other.role != NpcRole.PEDESTRIAN || other.mood == NpcMood.RAGDOLL) continue
-        if (other.vehicleId != null) continue // dentro do carro, fora de alcance
-        val d = npc.position.xzDistanceTo(other.position)
-        if (d < bestDist) {
-          bestDist = d
-          targetPos = other.position
-          targetNpcIndex = j
-          targetIsLocalPlayer = false
-        }
+    when (val targetId = npc.aggroTargetId) {
+      "player" -> {
+        targetPos = player.position
+        targetIsLocalPlayer = true
       }
-      if (!playerUsername.equals("Redzin", ignoreCase = true) && player.vehicleId == null) {
-        val d = npc.position.xzDistanceTo(player.position)
-        if (d < bestDist) {
-          bestDist = d
-          targetPos = player.position
-          targetNpcIndex = -1
-          targetIsLocalPlayer = true
-        }
-      }
-      for (rp in remotePlayers.values) {
-        if (rp.username.equals("Redzin", ignoreCase = true) || rp.isInVehicle) continue
-        val d = npc.position.xzDistanceTo(rp.position)
-        if (d < bestDist) {
-          bestDist = d
-          targetPos = rp.position
-          targetNpcIndex = -1
-          targetIsLocalPlayer = false
-        }
+      null -> Unit
+      else -> {
+        val rp = remotePlayers[targetId]
+        if (rp != null) targetPos = rp.position
       }
     }
-
+    if (targetPos == null) {
+      // Provocador sumiu (saiu da sala): acalma e volta a passear.
+      return npc.copy(
+        aggroTimer = 0f, aggroTargetId = null,
+        mood = NpcMood.CALM, animTime = npc.animTime + dt,
+      )
+    }
     val target = targetPos ?: return npc.copy(animTime = npc.animTime + dt)
     val dx = target.x - npc.position.x
     val dz = target.z - npc.position.z
@@ -2787,6 +2778,7 @@ class GameSimulation(
     if (strafeDir == 0f) strafeDir = 1f
 
     val hurt = npc.health < 45f
+    val weakFlee = !strong && npc.health < 35f
     val playerArmedClose = targetIsLocalPlayer && player.weapon != WeaponKind.NONE && dist < 8f
 
     when {
@@ -2796,7 +2788,7 @@ class GameSimulation(
         vx = npc.dodgeDirX * 7.5f
         vz = npc.dodgeDirZ * 7.5f
       }
-      hurt && npc.sinceHitTimer < 6f && targetIsLocalPlayer -> {
+      strong && hurt && npc.sinceHitTimer < 6f && targetIsLocalPlayer -> {
         // Procura cobertura: ponto atras do colisor mais perto, longe do jogador
         var coverX: Float? = null
         var coverZ: Float? = null
@@ -2836,17 +2828,23 @@ class GameSimulation(
           vz = dirX * strafeDir * 1.6f
         }
       }
+      weakFlee -> {
+        // Crisalida muito machucada: foge em vez de trocar tiro
+        vx = -dirX * 5.4f
+        vz = -dirZ * 5.4f
+      }
       playerArmedClose || dist < 6.5f -> {
         // Recua mantendo distancia de tiro, em ziguezague
         val zig = sin(elapsedTime * 5.5f) * 0.7f
         vx = (-dirX + -dirZ * zig) * 4.4f
         vz = (-dirZ + dirX * zig) * 4.4f
       }
-      dist > 15f -> {
-        // Persegue em ziguezague (dificil de acertar)
+      dist > if (strong) 15f else 14f -> {
+        // Aproxima em ziguezague (dificil de acertar); fraca nao cola
         val zig = sin(elapsedTime * 4.2f) * 0.55f
-        vx = (dirX + -dirZ * zig) * 4.6f
-        vz = (dirZ + dirX * zig) * 4.6f
+        val chaseSpeed = if (strong) 4.6f else 3.6f
+        vx = (dirX + -dirZ * zig) * chaseSpeed
+        vz = (dirZ + dirX * zig) * chaseSpeed
       }
       else -> {
         // Distancia ideal de tiro: orbita o alvo (strafe)
@@ -2864,11 +2862,12 @@ class GameSimulation(
 
     var cooldown = npc.attackCooldown - dt
     val losBlockedNow = lineOfSightBlocked(nx, nz, target.x, target.z)
-    if (dist <= 16f && cooldown <= 0f && !losBlockedNow) {
-      cooldown = if (aggroOnPlayer) 0.70f else 0.85f
+    if (!weakFlee && dist <= 16f && cooldown <= 0f && !losBlockedNow) {
+      cooldown = if (strong) 0.70f else 1.50f
       val from = Vec3(nx + dirX * 0.55f, npc.position.y + 1.35f, nz + dirZ * 0.55f)
       // Precisao: erra mais se o jogador esta correndo/de carro ou longe
       val missChance = when {
+        !strong -> 0.45f + dist / 16f * 0.20f
         targetIsLocalPlayer && player.vehicleId != null -> 0.45f
         targetIsLocalPlayer && player.posture == PlayerPosture.RUN -> 0.38f
         targetIsLocalPlayer && player.isCrouching -> 0.30f
@@ -2880,34 +2879,14 @@ class GameSimulation(
       tracers.add(TracerEffect(from = from, to = to, timer = 0.12f))
       sfx.playGunshot(WeaponKind.PISTOL)
       if (!missed) {
-        if (targetNpcIndex >= 0) {
-          val victim = npcs[targetNpcIndex]
-          val newHealth = victim.health - 34f
-          npcs[targetNpcIndex] = if (newHealth <= 0f) {
-            showToast("Sexta Feira derrubou ${victim.name}!")
-            victim.copy(
-              health = 0f,
-              mood = NpcMood.RAGDOLL,
-              ragdollTimer = 5f,
-              velocity = Vec3(dirX * 4f, 3.5f, dirZ * 4f),
-              ragdollSpinX = 30f,
-              ragdollSpinZ = 40f,
-            )
-          } else {
-            victim.copy(
-              health = newHealth,
-              mood = NpcMood.SCARED,
-              scareTimer = 2.2f,
-              velocity = Vec3(dirX * 5.2f, 1.6f, dirZ * 5.2f),
-            )
+        if (targetIsLocalPlayer) {
+          val dmg = when {
+            !strong -> if (player.vehicleId != null) 2f else 3f
+            player.vehicleId != null -> 4f
+            else -> 7f
           }
-        } else if (targetIsLocalPlayer) {
-          val dmg = if (player.vehicleId != null) 4f else 7f
           player = player.copy(health = max(0f, player.health - dmg))
-          showToast(
-            if (aggroOnPlayer) "Sexta Feira esta revidando os seus tiros!"
-            else "Sexta Feira esta atirando em voce!"
-          )
+          if (strong) showToast("Sexta Feira esta revidando!")
         }
       }
     }
@@ -2915,7 +2894,12 @@ class GameSimulation(
     return npc.copy(
       position = Vec3(nx, getGroundHeight(nx, nz), nz),
       velocity = Vec3(vx, 0f, vz),
-      yawDeg = yaw,
+      // Fugindo: olha para onde corre, nao para o provocador
+      yawDeg = if (weakFlee) {
+        lerpAngleDeg(npc.yawDeg, atan2(-dx, -dz) * (180f / PI.toFloat()), dt * 10f)
+      } else {
+        yaw
+      },
       attackCooldown = cooldown,
       dodgeTimer = dodgeTimer,
       strafeDir = strafeDir,
@@ -2975,7 +2959,14 @@ class GameSimulation(
       player.isCrouching -> 1.00f
       else -> 1.52f
     }
-    val desiredTarget = Vec3(player.position.x, player.position.y + focusHeight, player.position.z)
+    // 2.7: pitch negativo = olhar p/ cima: alvo sobe junto p/ a camera
+    // nao enterrar no chao e o ceu entrar no quadro.
+    val lookUpLift = if (cameraPitchDeg < 0f) -cameraPitchDeg * 0.025f else 0f
+    val desiredTarget = Vec3(
+      player.position.x,
+      player.position.y + focusHeight + lookUpLift,
+      player.position.z,
+    )
     val desiredArmDist = when {
       isDriving && nitroActive -> 7.2f // nitro: camera recua (sensacao de velocidade)
       isDriving -> 5.6f
@@ -3014,7 +3005,7 @@ class GameSimulation(
     val safeY = if (elevator.phase == ElevatorPhase.MOVING && elevatorRiding) {
       desiredPos.y
     } else {
-      max(desiredPos.y, 0.55f)
+      max(desiredPos.y, 0.35f)
     }
     val clampedPos = Vec3(desiredPos.x, safeY, desiredPos.z)
 

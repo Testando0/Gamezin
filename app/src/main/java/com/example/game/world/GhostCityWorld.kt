@@ -1192,7 +1192,8 @@ class GhostCityWorld {
     }
 
     // Apenas 6 NPCs nomeados passeando por Redland (pedidos pelo Redzin).
-    // A Sexta Feira e HOSTILE: revoltada, armada, ataca todos menos o Redzin.
+    // 2.7: a Sexta Feira (HOSTILE = revide forte) passeia desarmada como
+    // todo mundo; so revida contra quem atirar nela ou atropela-la.
     data class NamedNpc(
       val id: String,
       val name: String,

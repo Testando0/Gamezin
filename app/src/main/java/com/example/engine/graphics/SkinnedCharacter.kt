@@ -81,6 +81,17 @@ class SkinnedCharacter private constructor(
   val leftHandJoint: Int = jointNames.indexOf("LeftHand")
   val headJoint: Int = jointNames.indexOf("Head")
 
+  /** Ombros->maos dos dois lados (pose sentada no carro, 2.7). */
+  private val armJoints: IntArray = intArrayOf(
+    jointNames.indexOf("LeftShoulder"), jointNames.indexOf("LeftArm"),
+    jointNames.indexOf("LeftForeArm"), jointNames.indexOf("LeftHand"),
+    jointNames.indexOf("RightShoulder"), jointNames.indexOf("RightArm"),
+    jointNames.indexOf("RightForeArm"), jointNames.indexOf("RightHand"),
+  )
+  private val chestJoints: IntArray = intArrayOf(
+    jointNames.indexOf("Chest"), jointNames.indexOf("UpperChest"),
+  )
+
   fun jointIndex(jointName: String): Int = jointNames.indexOf(jointName)
 
   /** Clip index for [Instance.pose], or -1 if there is no such clip. */
@@ -184,6 +195,46 @@ class SkinnedCharacter private constructor(
       while (j < jointCount) {
         slerpInto(localR, j * 4, localR2, j * 4, w, localR, j * 4)
         j++
+      }
+      computeGlobalsAndSkin()
+    }
+
+    /**
+     * 2.7: pose sentada no carro. Base idle->crouch 0.88 (tronco baixo,
+     * cabeca abaixo do teto) + bracos puxados para a pose de mira
+     * (maos a frente/para baixo: motorista no volante, passageiro no
+     * colo), cotovelos para dentro — nada de mao/braco fora da porta.
+     */
+    fun poseSeated(driver: Boolean, animTime: Float) {
+      val idleIdx = clipIndex("idle")
+      val crouchIdx = clipIndex("crouch")
+      val shootIdx = clipIndex("shoot")
+      sampleSide(idleIdx, animTime, true, localT, localR)
+      sampleSide(crouchIdx, 0.42f, false, localT2, localR2)
+      val w = 0.88f
+      var i = 0
+      while (i < localT.size) {
+        localT[i] += (localT2[i] - localT[i]) * w
+        i++
+      }
+      var j = 0
+      while (j < jointCount) {
+        slerpInto(localR, j * 4, localR2, j * 4, w, localR, j * 4)
+        j++
+      }
+      if (shootIdx >= 0) {
+        sampleSide(shootIdx, 0.53f, false, localT2, localR2)
+        val armWeight = if (driver) 0.62f else 0.38f
+        for (joint in armJoints) {
+          if (joint >= 0) {
+            slerpInto(localR, joint * 4, localR2, joint * 4, armWeight, localR, joint * 4)
+          }
+        }
+        for (joint in chestJoints) {
+          if (joint >= 0) {
+            slerpInto(localR, joint * 4, localR2, joint * 4, 0.25f, localR, joint * 4)
+          }
+        }
       }
       computeGlobalsAndSkin()
     }
@@ -312,7 +363,13 @@ class SkinnedCharacter private constructor(
       val invLen = 1f / sqrt(x * x + y * y + z * z + w * w).coerceAtLeast(1e-9f)
       x *= invLen; y *= invLen; z *= invLen; w *= invLen
       val so = joint * 3
-      val sx = restS[so]; val sy = restS[so + 1]; val sz = restS[so + 2]
+      // 2.7: cabeca menor (0.80) em volta do pivo do pescoco (origem do
+      // joint Head). Vertices com peso dividido Neck/Head interpolam a
+      // escala pelo skinning, entao nao abre costura no pescoco.
+      val headScale = if (joint == headJoint) HEAD_SCALE else 1f
+      val sx = restS[so] * headScale
+      val sy = restS[so + 1] * headScale
+      val sz = restS[so + 2] * headScale
       val r00 = 1f - 2f * (y * y + z * z)
       val r01 = 2f * (x * y - z * w)
       val r02 = 2f * (x * z + y * w)
@@ -376,6 +433,9 @@ class SkinnedCharacter private constructor(
   companion object {
     private const val TAG = "SkinnedCharacter"
     const val FLOATS_PER_VERTEX = 13
+
+    /** 2.7: escala da cabeca (Kenney vem cabecudo; Redzin pediu menor). */
+    const val HEAD_SCALE = 0.80f
 
     /** Bodies shipped in assets/characters/. */
     val BODY_NAMES: List<String> = listOf("small", "medium", "large", "feminine")
