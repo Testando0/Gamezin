@@ -167,14 +167,14 @@ class GameSimulation(
 
   // Chat de voz por proximidade (2.5): P2P WebRTC, sinalizacao pela sala.
   private var voiceSyncAccum = 0f
-  private val voiceManager = VoiceChatManager(
+  private val voiceManager: VoiceChatManager = VoiceChatManager(
     sendSignal = { type, toPeerId, payload ->
       netExecutor.execute { wsClient.sendVoiceSignal(type, toPeerId, payload) }
     },
     onStateChanged = { pushHudNow() },
   )
 
-  private val wsClient = GhostCityWebSocketClient(
+  private val wsClient: GhostCityWebSocketClient = GhostCityWebSocketClient(
     object : GhostCityWebSocketClient.Listener {
       override fun onStatusChanged(status: MultiplayerStatus, detail: String?) {
         synchronized(stateLock) {
