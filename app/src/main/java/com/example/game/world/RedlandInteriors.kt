@@ -317,11 +317,11 @@ fun GhostCityWorld.buildRedlandInteriors() {
 
   // ================= RESIDENCIAL REDLAND: CORREDOR 3o ANDAR =================
   // Sala x 40..54, z 40..52 (acesso so pelo elevador, cabine no fundo leste)
-  room(47f, 46f, 14f, 12f, 4.2f, floorTile, cream, "none", 0f)
+  room(45.5f, 45.5f, 11f, 11f, 4.2f, floorTile, cream, "none", 0f)
   box(45.5f, 0.09f, 46f, 9.5f, 0.05f, 3.2f, red, collide = false)
   box(47f, 4.5f, 39.8f, 11f, 0.8f, 0.5f, dark, collide = false)
   // Portas dos apartamentos 301/302/303 (norte) e 304/305 (sul)
-  for (dx in listOf(43f, 47f, 51f)) {
+  for (dx in listOf(42.5f, 45.5f, 48.5f)) {
     box(dx, 1.45f, 40.38f, 1.7f, 2.9f, 0.16f, woodDark, MaterialKind.WOOD_BARK, collide = false)
     box(dx, 1.35f, 40.52f, 1.35f, 2.6f, 0.10f, woodLight, MaterialKind.WOOD_BARK, collide = false)
     box(dx + 0.5f, 1.35f, 40.62f, 0.12f, 0.12f, 0.12f, floatArrayOf(0.92f, 0.75f, 0.30f), MaterialKind.CAR_METALLIC, collide = false)
@@ -339,16 +339,16 @@ fun GhostCityWorld.buildRedlandInteriors() {
   box(45f, 0.5f, 50.6f, 3.2f, 0.7f, 1.0f, teal)
   box(45f, 2.4f, 51.65f, 2.6f, 1.5f, 0.12f, wallAccent, collide = false)
   box(45f, 2.4f, 51.55f, 2.2f, 1.15f, 0.08f, floatArrayOf(0.95f, 0.72f, 0.25f), MaterialKind.EMISSIVE_NEON, collide = false, emissive = 0.35f)
-  elevatorShaft(52.4f)
+  elevatorShaft(49.5f)
   interactPoints += InteractPoint(
-    "elevador_chamar_3", "CHAMAR ELEVADOR", InteractKind.ELEVATOR_CALL, Vec3(50.0f, 0f, 43.8f), 2.6f,
+    "elevador_chamar_3", "CHAMAR ELEVADOR", InteractKind.ELEVATOR_CALL, Vec3(47.0f, 0f, 43.8f), 2.6f,
   )
 
   // ================= PROPS DE MODELO EM REDLAND =================
   // Arvores, postes, bancos, ponto de onibus e carros estacionados
   val props = listOf(
-    Triple("kc-ipe-amarelo.rgm", -30f, -30f), Triple("br-arvore-ipe.rgm", 30f, -30f),
-    Triple("kc-buriti.rgm", -30f, 30f), Triple("sub-tree-large.rgm", 30f, 30f),
+    Triple("kc-ipe-amarelo.rgm", -22f, -22f), Triple("br-arvore-ipe.rgm", 22f, -22f),
+    Triple("kc-buriti.rgm", -22f, 22f), Triple("sub-tree-large.rgm", 22f, 22f),
     Triple("kc-ipe-amarelo.rgm", -64f, -64f), Triple("br-arvore-ipe.rgm", 64f, -64f),
     Triple("sub-tree-large.rgm", -64f, 64f), Triple("kc-buriti.rgm", 64f, 64f),
   )
@@ -358,20 +358,20 @@ fun GhostCityWorld.buildRedlandInteriors() {
   for (off in listOf(-48f, -24f, 24f, 48f)) {
     addPlacement(ModelPlacement("kay-streetlight.rgm", off, -61f, chunk = "redland-norte", collide = false))
     addPlacement(ModelPlacement("kay-streetlight.rgm", off, 61f, yawDeg = 180f, chunk = "redland-sul", collide = false))
-    addPlacement(ModelPlacement("kay-bench.rgm", off, -33f, chunk = "redland-norte", collide = false))
-    addPlacement(ModelPlacement("kc-banco-praca.rgm", off, 33f, yawDeg = 180f, chunk = "redland-sul", collide = false))
+    addPlacement(ModelPlacement("kay-bench.rgm", if (off < 0f) -18f else 18f, -23.5f, chunk = "redland-norte", collide = false))
+    addPlacement(ModelPlacement("kc-banco-praca.rgm", if (off < 0f) -18f else 18f, 23.5f, yawDeg = 180f, chunk = "redland-sul", collide = false))
   }
   addPlacement(ModelPlacement("kc-ponto-onibus.rgm", -18f, -61f, chunk = "redland-norte"))
   addPlacement(ModelPlacement("kc-ponto-onibus.rgm", 18f, 61f, yawDeg = 180f, chunk = "redland-sul"))
-  addPlacement(ModelPlacement("kc-orelhao.rgm", -33f, -18f, chunk = "redland-oeste", collide = false))
-  addPlacement(ModelPlacement("kc-lixeira.rgm", 33f, 18f, chunk = "redland-leste", collide = false))
-  addPlacement(ModelPlacement("kay-firehydrant.rgm", 33f, -33f, chunk = "redland-norte", collide = false))
-  addPlacement(ModelPlacement("kay-car-sedan.rgm", -24f, -58.5f, yawDeg = 90f, chunk = "redland-norte"))
-  addPlacement(ModelPlacement("kay-car-taxi.rgm", 24f, 58.5f, yawDeg = 270f, chunk = "redland-sul"))
-  addPlacement(ModelPlacement("kc-carro.rgm", -58.5f, 24f, chunk = "redland-oeste"))
-  addPlacement(ModelPlacement("kc-taxi.rgm", 58.5f, -24f, yawDeg = 180f, chunk = "redland-leste"))
+  addPlacement(ModelPlacement("kc-orelhao.rgm", -23f, -18f, chunk = "redland-oeste", collide = false))
+  addPlacement(ModelPlacement("kc-lixeira.rgm", 23f, 18f, chunk = "redland-leste", collide = false))
+  addPlacement(ModelPlacement("kay-firehydrant.rgm", 23f, -23f, chunk = "redland-norte", collide = false))
+  addPlacement(ModelPlacement("kay-car-sedan.rgm", -24f, -60.5f, yawDeg = 90f, chunk = "redland-norte"))
+  addPlacement(ModelPlacement("kay-car-taxi.rgm", 24f, 60.5f, yawDeg = 270f, chunk = "redland-sul"))
+  addPlacement(ModelPlacement("kc-carro.rgm", -60.5f, 24f, chunk = "redland-oeste"))
+  addPlacement(ModelPlacement("kc-taxi.rgm", 60.5f, -24f, yawDeg = 180f, chunk = "redland-leste"))
   // Servicos publicos com modelo nos bairros
-  addPlacement(ModelPlacement("kc-bombeiros.rgm", -92f, -64f, chunk = "redland-norte"))
-  addPlacement(ModelPlacement("kc-policia.rgm", 92f, 64f, yawDeg = 180f, chunk = "redland-sul"))
-  addPlacement(ModelPlacement("kc-posto-combustivel.rgm", -64f, 92f, yawDeg = 180f, chunk = "redland-sul"))
+  // (2.6: bombeiros/policia/posto duplicados removidos dos lotes das torres)
+  // (2.6: bombeiros/policia/posto duplicados removidos dos lotes das torres)
+  // (2.6: bombeiros/policia/posto duplicados removidos dos lotes das torres)
 }

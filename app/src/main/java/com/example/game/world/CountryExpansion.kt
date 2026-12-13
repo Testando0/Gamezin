@@ -118,21 +118,21 @@ fun GhostCityWorld.buildCountryExpansion() {
   // Postes e cones ao longo das rodovias (Kenney Roads)
   var lx = 140f
   var side = 1f
-  while (lx <= 400f) {
+  while (lx <= 360f) {
     place("road-light-curved.rgm", lx, side * 8.6f, "rodovia-leste", yawDeg = if (side > 0) 180f else 0f, collide = false)
     side = -side
     lx += 52f
   }
   var lz = -140f
   side = 1f
-  while (lz >= -400f) {
+  while (lz >= -360f) {
     place("road-light-curved.rgm", side * 8.6f, lz, "rodovia-norte", yawDeg = if (side > 0) 270f else 90f, collide = false)
     side = -side
     lz -= 52f
   }
-  place("road-construction-cone.rgm", 210f, 4.5f, "rodovia-leste", collide = false)
-  place("road-construction-cone.rgm", 214f, 4.5f, "rodovia-leste", collide = false)
-  place("road-construction-cone.rgm", -4.5f, -230f, "rodovia-norte", collide = false)
+  place("road-construction-cone.rgm", 210f, 6.8f, "rodovia-leste", collide = false)
+  place("road-construction-cone.rgm", 214f, 6.8f, "rodovia-leste", collide = false)
+  place("road-construction-cone.rgm", -6.8f, -230f, "rodovia-norte", collide = false)
   place("road-electricity-pole.rgm", 240f, -14f, "rodovia-leste", collide = false)
   place("road-electricity-pole.rgm", 330f, -14f, "rodovia-leste", collide = false)
   place("road-electricity-pole.rgm", -14f, -260f, "rodovia-norte", collide = false)
@@ -169,8 +169,8 @@ fun GhostCityWorld.buildCountryExpansion() {
       addBox(cx, 0.45f, side * 7.1f, 30f, 0.5f, 0.3f, bridgeDeck, MaterialKind.PLAZA_TILE, hasCollider = false, blocksCamera = false)
     }
     for (px in listOf(cx - 5f, cx + 5f)) {
-      addBox(px, 0.1f, -6.4f, 1.1f, 1.4f, 1.1f, rockColor, MaterialKind.PLAZA_TILE)
-      addBox(px, 0.1f, 6.4f, 1.1f, 1.4f, 1.1f, rockColor, MaterialKind.PLAZA_TILE)
+      addBox(px, 0.1f, -8.2f, 1.1f, 1.4f, 1.1f, rockColor, MaterialKind.PLAZA_TILE)
+      addBox(px, 0.1f, 8.2f, 1.1f, 1.4f, 1.1f, rockColor, MaterialKind.PLAZA_TILE)
     }
     // Pedras, juncos e arvores nas margens + pier de madeira
     var rz = -170f
@@ -209,8 +209,8 @@ fun GhostCityWorld.buildCountryExpansion() {
       addBox(side * 7.1f, 0.45f, cz, 0.3f, 0.5f, 30f, bridgeDeck, MaterialKind.PLAZA_TILE, hasCollider = false, blocksCamera = false)
     }
     for (pz in listOf(cz - 5f, cz + 5f)) {
-      addBox(-6.4f, 0.1f, pz, 1.1f, 1.4f, 1.1f, rockColor, MaterialKind.PLAZA_TILE)
-      addBox(6.4f, 0.1f, pz, 1.1f, 1.4f, 1.1f, rockColor, MaterialKind.PLAZA_TILE)
+      addBox(-8.2f, 0.1f, pz, 1.1f, 1.4f, 1.1f, rockColor, MaterialKind.PLAZA_TILE)
+      addBox(8.2f, 0.1f, pz, 1.1f, 1.4f, 1.1f, rockColor, MaterialKind.PLAZA_TILE)
     }
     var rx = -170f
     var rSeed = 0
@@ -266,7 +266,7 @@ fun GhostCityWorld.buildCountryExpansion() {
       }
       // Arvore brasileira na esquina do quarteirao
       val tree = if (vaSeed % 3 == 0) "kc-buriti.rgm" else if (vaSeed % 3 == 1) "kc-ipe-amarelo.rgm" else "br-arvore-ipe.rgm"
-      place(tree, vaX + bx + 8.5f, vaZ + bz + 8.5f, "vila-aurora")
+      place(tree, vaX + bx + (if (bx < 0f) -5.2f else 5.2f), vaZ + bz + (if (bz < 0f) -5.2f else 5.2f), "vila-aurora")
     }
   }
   // Predios publicos nos cantos da praca de entrada
@@ -274,12 +274,12 @@ fun GhostCityWorld.buildCountryExpansion() {
   place("kc-prefeitura.rgm", vaX + 39f, vaZ - 66f, "vila-aurora")
   place("kc-escola.rgm", vaX - 39f, vaZ + 66f, "vila-aurora", yawDeg = 180f)
   place("kc-posto-saude.rgm", vaX + 39f, vaZ + 66f, "vila-aurora", yawDeg = 180f)
-  place("br-delegacia.rgm", vaX - 66f, vaZ - 26f, "vila-aurora", yawDeg = 90f)
-  place("br-escola-estadual.rgm", vaX + 66f, vaZ + 26f, "vila-aurora", yawDeg = 270f)
+  place("br-delegacia.rgm", vaX - 70f, vaZ - 13f, "vila-aurora", yawDeg = 90f)
+  place("br-escola-estadual.rgm", vaX + 70f, vaZ + 13f, "vila-aurora", yawDeg = 270f)
   // Mobiliario urbano
   for (off in listOf(-26f, 26f)) {
-    place("kc-ponto-onibus.rgm", vaX + off, vaZ - 8.5f, "vila-aurora")
-    place("kc-ponto-onibus.rgm", vaX + off, vaZ + 8.5f, "vila-aurora", yawDeg = 180f)
+    place("kc-ponto-onibus.rgm", vaX + off + 6.2f, vaZ - 9.5f, "vila-aurora", yawDeg = 90f)
+    place("kc-ponto-onibus.rgm", vaX + off - 6.2f, vaZ + 9.5f, "vila-aurora", yawDeg = 270f)
   }
   var lampSeed = 0
   for (lx2 in listOf(-52f, -26f, 0f, 26f, 52f)) {
@@ -296,11 +296,11 @@ fun GhostCityWorld.buildCountryExpansion() {
   place("kc-semaforo.rgm", vaX + 6.5f, vaZ - 6.5f, "vila-aurora", collide = false)
   place("kc-semaforo.rgm", vaX - 6.5f, vaZ + 6.5f, "vila-aurora", yawDeg = 180f, collide = false)
   // Veiculos estacionados
-  place("kc-carro.rgm", vaX - 20f, vaZ - 4.2f, "vila-aurora", yawDeg = 90f)
-  place("kc-taxi.rgm", vaX + 18f, vaZ + 4.2f, "vila-aurora", yawDeg = 270f)
-  place("kc-carro.rgm", vaX + 30.2f, vaZ - 18f, "vila-aurora")
-  place("kc-onibus.rgm", vaX - 30.2f, vaZ + 16f, "vila-aurora", yawDeg = 180f)
-  place("kc-ambulancia.rgm", vaX + 45f, vaZ + 60f, "vila-aurora", yawDeg = 90f)
+  place("kc-carro.rgm", vaX - 18f, vaZ - 7.2f, "vila-aurora", yawDeg = 90f)
+  place("kc-taxi.rgm", vaX + 18f, vaZ + 7.2f, "vila-aurora", yawDeg = 270f)
+  place("kc-carro.rgm", vaX + 32f, vaZ - 18f, "vila-aurora")
+  place("kc-onibus.rgm", vaX - 32f, vaZ + 16f, "vila-aurora", yawDeg = 180f)
+  place("kc-ambulancia.rgm", vaX + 43f, vaZ + 62f, "vila-aurora", yawDeg = 90f)
   cityAreas += CityArea("Vila Aurora", vaX - 80f, vaX + 80f, vaZ - 80f, vaZ + 80f)
   cityCenters += Vec3(vaX, 0f, vaZ)
 
@@ -323,18 +323,18 @@ fun GhostCityWorld.buildCountryExpansion() {
     for (bz in listOf(-39f, -13f, 13f, 39f)) {
       paSeed++
       if (bx == -13f && bz == -13f) {
-        place("quat-building-small.rgm", paX + bx, paZ + bz, "porto-alto")
+        place("quat-building-small.rgm", paX + bx, paZ + bz, "porto-alto", scale = 0.82f)
       } else if (bx == 13f && bz == 13f) {
-        place("quat-building-medium.rgm", paX + bx, paZ + bz, "porto-alto", yawDeg = 180f)
+        place("quat-building-medium.rgm", paX + bx, paZ + bz, "porto-alto", yawDeg = 180f, scale = 0.82f)
       } else if (bx == 39f && bz == -39f) {
         place("quat-building-large.rgm", paX + bx, paZ + bz, "porto-alto", scale = 0.8f)
       } else {
-        place(paTowers[paSeed % paTowers.size], paX + bx, paZ + bz, "porto-alto", yawDeg = if (bz < 0) 0f else 180f)
+        place(paTowers[paSeed % paTowers.size], paX + bx, paZ + bz, "porto-alto", yawDeg = if (bz < 0) 0f else 180f, scale = if (bx == -13f || bx == 13f) 0.82f else 0.92f)
       }
       if (paSeed % 2 == 0) {
-        place("kay-bush.rgm", paX + bx + 8.5f, paZ + bz + 8.5f, "porto-alto", collide = false)
+        place("kay-bush.rgm", paX + bx + (if (bx < 0f) -5.2f else 5.2f), paZ + bz + (if (bz < 0f) -5.2f else 5.2f), "porto-alto", collide = false)
       } else {
-        place("sub-tree-large.rgm", paX + bx + 8.5f, paZ + bz + 8.5f, "porto-alto")
+        place("sub-tree-large.rgm", paX + bx + (if (bx < 0f) -5.2f else 5.2f), paZ + bz + (if (bz < 0f) -5.2f else 5.2f), "porto-alto")
       }
     }
   }
@@ -346,9 +346,9 @@ fun GhostCityWorld.buildCountryExpansion() {
   var houseSeed = 0
   for (hx in listOf(-56f, -40f, -24f, 24f, 40f, 56f)) {
     houseSeed++
-    place(paHouses[houseSeed % paHouses.size], paX + hx, paZ + 74f, "porto-alto", yawDeg = 180f)
-    place("sub-tree-small.rgm", paX + hx + 7f, paZ + 70f, "porto-alto")
-    place("sub-fence.rgm", paX + hx, paZ + 67f, "porto-alto", collide = false)
+    place(paHouses[houseSeed % paHouses.size], paX + hx, paZ + 76f, "porto-alto", yawDeg = 180f)
+    place("sub-tree-small.rgm", paX + hx + 7f, paZ + 72f, "porto-alto")
+    place("sub-fence.rgm", paX + hx, paZ + 71f, "porto-alto", collide = false)
   }
   place("kay-watertower.rgm", paX - 66f, paZ - 66f, "porto-alto")
   place("ken-low-detail-a.rgm", paX + 66f, paZ - 66f, "porto-alto")
@@ -357,35 +357,35 @@ fun GhostCityWorld.buildCountryExpansion() {
   for (off in listOf(-26f, 26f)) {
     place("kay-streetlight.rgm", paX + off + 6.2f, paZ - 6.2f, "porto-alto", collide = false)
     place("kay-streetlight.rgm", paX + off - 6.2f, paZ + 6.2f, "porto-alto", yawDeg = 180f, collide = false)
-    place("kay-bench.rgm", paX + off, paZ - 8.5f, "porto-alto", collide = false)
-    place("kay-trash.rgm", paX + off + 3f, paZ + 8.5f, "porto-alto", collide = false)
+    place("kay-bench.rgm", paX + off + 6.2f, paZ - 8.5f, "porto-alto", collide = false)
+    place("kay-trash.rgm", paX + off + 6.2f, paZ + 8.5f, "porto-alto", collide = false)
   }
   place("kay-trafficlight.rgm", paX + 6.5f, paZ - 6.5f, "porto-alto", collide = false)
   place("kay-trafficlight.rgm", paX - 6.5f, paZ + 6.5f, "porto-alto", yawDeg = 180f, collide = false)
   place("kay-firehydrant.rgm", paX + 8f, paZ - 8f, "porto-alto", collide = false)
-  place("kay-dumpster.rgm", paX - 20f, paZ - 20f, "porto-alto")
+  place("kay-dumpster.rgm", paX - 18f, paZ - 20f, "porto-alto")
   place("road-dumpster.rgm", paX + 20f, paZ + 20f, "porto-alto")
   // Veiculos estacionados
-  place("kay-car-sedan.rgm", paX - 4.2f, paZ - 20f, "porto-alto")
-  place("kay-car-taxi.rgm", paX + 4.2f, paZ + 18f, "porto-alto", yawDeg = 180f)
-  place("kay-car-police.rgm", paX + 30.2f, paZ - 14f, "porto-alto")
-  place("kay-car-hatchback.rgm", paX - 30.2f, paZ + 22f, "porto-alto", yawDeg = 180f)
+  place("kay-car-sedan.rgm", paX - 7.2f, paZ - 16f, "porto-alto")
+  place("kay-car-taxi.rgm", paX + 7.2f, paZ + 18f, "porto-alto", yawDeg = 180f)
+  place("kay-car-police.rgm", paX + 32f, paZ - 14f, "porto-alto")
+  place("kay-car-hatchback.rgm", paX - 32f, paZ + 18f, "porto-alto", yawDeg = 180f)
   cityAreas += CityArea("Porto Alto", paX - 85f, paX + 85f, paZ - 85f, paZ + 90f)
   cityCenters += Vec3(paX, 0f, paZ)
 
 
   // ---------- COMIDA FUNCIONAL NAS CIDADES NOVAS (2.1) ----------
   // Barraca da Vila Aurora na entrada da rodovia (sul da pista, x=408)
-  addBox(408f, 0.55f, 10.5f, 5.5f, 1.1f, 1.1f, floatArrayOf(0.42f, 0.26f, 0.16f), MaterialKind.WOOD_BARK)
-  addBox(408f, 2.7f, 10.5f, 6.5f, 0.22f, 3.2f, floatArrayOf(0.92f, 0.42f, 0.18f), MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
-  for (px in listOf(405.2f, 410.8f)) {
-    addBox(px, 1.35f, 9.2f, 0.18f, 2.7f, 0.18f, signPost, MaterialKind.CAR_METALLIC, hasCollider = false, blocksCamera = false)
-    addBox(px, 1.35f, 11.8f, 0.18f, 2.7f, 0.18f, signPost, MaterialKind.CAR_METALLIC, hasCollider = false, blocksCamera = false)
+  addBox(500f, 0.55f, 20f, 5.5f, 1.1f, 1.1f, floatArrayOf(0.42f, 0.26f, 0.16f), MaterialKind.WOOD_BARK)
+  addBox(500f, 2.7f, 20f, 6.5f, 0.22f, 3.2f, floatArrayOf(0.92f, 0.42f, 0.18f), MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
+  for (px in listOf(497.2f, 502.8f)) {
+    addBox(px, 1.35f, 18.7f, 0.18f, 2.7f, 0.18f, signPost, MaterialKind.CAR_METALLIC, hasCollider = false, blocksCamera = false)
+    addBox(px, 1.35f, 21.3f, 0.18f, 2.7f, 0.18f, signPost, MaterialKind.CAR_METALLIC, hasCollider = false, blocksCamera = false)
   }
-  addBox(408f, 3.25f, 10.5f, 5f, 0.7f, 0.3f, darkSign(), MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
-  addBox(408f, 3.25f, 10.3f, 4.2f, 0.35f, 0.12f, floatArrayOf(1f, 0.62f, 0.2f), MaterialKind.EMISSIVE_NEON, emissive = 0.9f, hasCollider = false, blocksCamera = false)
-  place("kc-banco-praca.rgm", 404f, 7.5f, "vila-aurora", collide = false)
-  place("kc-lixeira.rgm", 412f, 7.5f, "vila-aurora", collide = false)
+  addBox(500f, 3.25f, 20f, 5f, 0.7f, 0.3f, darkSign(), MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
+  addBox(500f, 3.25f, 19.8f, 4.2f, 0.35f, 0.12f, floatArrayOf(1f, 0.62f, 0.2f), MaterialKind.EMISSIVE_NEON, emissive = 0.9f, hasCollider = false, blocksCamera = false)
+  place("kc-banco-praca.rgm", 496f, 17f, "vila-aurora", collide = false)
+  place("kc-lixeira.rgm", 504f, 17f, "vila-aurora", collide = false)
   shops += ShopDefinition(
     id = "shop_vila_aurora",
     name = "Barraca da Aurora",
@@ -393,9 +393,9 @@ fun GhostCityWorld.buildCountryExpansion() {
     category = ShopCategory.RESTAURANT,
     clerkName = "Seu Zé (Barraqueiro)",
     clerkGreeting = "Chega mais! Pastel frito na hora, caldo de cana e marmita da roça.",
-    doorPosition = Vec3(408f, 0f, 8.5f),
-    clerkPosition = Vec3(408f, 0f, 12.3f),
-    interiorBounds = AABB(404f, 0f, 8f, 412f, 4f, 14f),
+    doorPosition = Vec3(500f, 0f, 18f),
+    clerkPosition = Vec3(500f, 0f, 21.8f),
+    interiorBounds = AABB(496f, 0f, 17.5f, 504f, 4f, 23.5f),
     items = listOf(
       ShopItem("pastel_aurora", "Pastel de Feira", "Queijo e carne, frito na hora.", 12, 34f, 6f),
       ShopItem("marmita_roca", "Marmita da Roça", "Arroz, feijão tropeiro, frango caipira e angu.", 22, 62f, 14f),
@@ -404,16 +404,16 @@ fun GhostCityWorld.buildCountryExpansion() {
     ),
   )
   // Cafe de Porto Alto na entrada da rodovia (leste da pista, z=-408)
-  addBox(10.5f, 0.55f, -408f, 1.1f, 1.1f, 5.5f, floatArrayOf(0.22f, 0.30f, 0.38f), MaterialKind.WOOD_BARK)
-  addBox(10.5f, 2.7f, -408f, 3.2f, 0.22f, 6.5f, floatArrayOf(0.12f, 0.55f, 0.58f), MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
-  for (pz in listOf(-410.8f, -405.2f)) {
-    addBox(9.2f, 1.35f, pz, 0.18f, 2.7f, 0.18f, signPost, MaterialKind.CAR_METALLIC, hasCollider = false, blocksCamera = false)
-    addBox(11.8f, 1.35f, pz, 0.18f, 2.7f, 0.18f, signPost, MaterialKind.CAR_METALLIC, hasCollider = false, blocksCamera = false)
+  addBox(-38f, 0.55f, -320f, 1.1f, 1.1f, 5.5f, floatArrayOf(0.22f, 0.30f, 0.38f), MaterialKind.WOOD_BARK)
+  addBox(-38f, 2.7f, -320f, 3.2f, 0.22f, 6.5f, floatArrayOf(0.12f, 0.55f, 0.58f), MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
+  for (pz in listOf(-322.8f, -317.2f)) {
+    addBox(-39.3f, 1.35f, pz, 0.18f, 2.7f, 0.18f, signPost, MaterialKind.CAR_METALLIC, hasCollider = false, blocksCamera = false)
+    addBox(-36.7f, 1.35f, pz, 0.18f, 2.7f, 0.18f, signPost, MaterialKind.CAR_METALLIC, hasCollider = false, blocksCamera = false)
   }
-  addBox(10.5f, 3.25f, -408f, 0.3f, 0.7f, 5f, darkSign(), MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
-  addBox(10.3f, 3.25f, -408f, 0.12f, 0.35f, 4.2f, floatArrayOf(0.3f, 0.9f, 0.9f), MaterialKind.EMISSIVE_NEON, emissive = 0.9f, hasCollider = false, blocksCamera = false)
-  place("kay-bench.rgm", 7.5f, -404f, "porto-alto", yawDeg = 90f, collide = false)
-  place("kay-trash.rgm", 7.5f, -412f, "porto-alto", collide = false)
+  addBox(-38f, 3.25f, -320f, 0.3f, 0.7f, 5f, darkSign(), MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
+  addBox(-38.2f, 3.25f, -320f, 0.12f, 0.35f, 4.2f, floatArrayOf(0.3f, 0.9f, 0.9f), MaterialKind.EMISSIVE_NEON, emissive = 0.9f, hasCollider = false, blocksCamera = false)
+  place("kay-bench.rgm", -34f, -316f, "porto-alto", yawDeg = 90f, collide = false)
+  place("kay-trash.rgm", -34f, -324f, "porto-alto", collide = false)
   shops += ShopDefinition(
     id = "shop_porto_alto",
     name = "Café Porto Alto",
@@ -421,9 +421,9 @@ fun GhostCityWorld.buildCountryExpansion() {
     category = ShopCategory.DRINKS,
     clerkName = "Lívia (Barista)",
     clerkGreeting = "Oi! Café especial, croissant e sanduíche natural para a viagem.",
-    doorPosition = Vec3(8.5f, 0f, -408f),
-    clerkPosition = Vec3(12.3f, 0f, -408f),
-    interiorBounds = AABB(8f, 0f, -412f, 14f, 4f, -404f),
+    doorPosition = Vec3(-36f, 0f, -320f),
+    clerkPosition = Vec3(-39.8f, 0f, -320f),
+    interiorBounds = AABB(-41f, 0f, -324f, -35f, 4f, -316f),
     items = listOf(
       ShopItem("cafe_especial", "Café Especial", "Grãos selecionados, coado na hora.", 11, 24f, 6f, isDrink = true),
       ShopItem("croissant", "Croissant de Queijo", "Folhado dourado e crocante.", 14, 32f, 6f),

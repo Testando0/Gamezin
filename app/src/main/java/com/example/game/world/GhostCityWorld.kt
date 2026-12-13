@@ -53,6 +53,7 @@ class GhostCityWorld {
     buildRedlandInteriors()
     buildCountryExpansion()
     buildFunctionalCity()
+    buildEnterableBuildings()
   }
 
   /** Registra um modelo .rgm e seu colisor AABB exato (yaw multiplo de 90). */
@@ -263,7 +264,7 @@ class GhostCityWorld {
 
     // --- NORTH SKYLINE TOWERS (Iconic background behind the Heart Monument!) ---
     // Center Tall Tower (behind monument at z = -44)
-    addPlacement(ModelPlacement("ken-skyscraper-a.rgm", 0f, -46f, chunk = "redland-norte", scale = 0.85f))
+    addPlacement(ModelPlacement("ken-skyscraper-a.rgm", 0f, -44f, chunk = "redland-norte", scale = 0.8f))
 
     // --- FUNCTIONAL SHOP 1: CAFÉ & BURGER GHOST (North-West at x = -14, z = -40, doorway at z = -35) ---
     buildAccessibleShopNorthFacing(
@@ -580,40 +581,40 @@ class GhostCityWorld {
     }
 
     // --- MORRO REDLAND (nordeste): morro em terraços + letreiro iluminado ---
-    addBox(66f, 1.0f, -66f, 30f, 2f, 30f, rockDark, MaterialKind.MATTE_PLASTER)
-    addBox(66f, 2.6f, -66f, 22f, 1.6f, 22f, rockDark, MaterialKind.MATTE_PLASTER)
-    addBox(66f, 4.0f, -66f, 14f, 1.4f, 14f, rockTop, MaterialKind.GRASS_FOLIAGE)
+    addBox(67f, 1.0f, -67f, 16f, 2f, 16f, rockDark, MaterialKind.MATTE_PLASTER)
+    addBox(67f, 2.6f, -67f, 12f, 1.6f, 12f, rockDark, MaterialKind.MATTE_PLASTER)
+    addBox(67f, 4.0f, -67f, 8f, 1.4f, 8f, rockTop, MaterialKind.GRASS_FOLIAGE)
     // Pilares e barra neon do letreiro REDLAND no topo do morro
-    addBox(58f, 7.5f, -79f, 1.2f, 6f, 1.2f, darkAwning, MaterialKind.MATTE_PLASTER)
-    addBox(74f, 7.5f, -79f, 1.2f, 6f, 1.2f, darkAwning, MaterialKind.MATTE_PLASTER)
-    addBox(66f, 10.8f, -79f, 18f, 1.4f, 1f, redNeon, MaterialKind.EMISSIVE_NEON, emissive = 0.95f, hasCollider = false, blocksCamera = false)
+    addBox(61f, 7.5f, -72f, 1.2f, 6f, 1.2f, darkAwning, MaterialKind.MATTE_PLASTER)
+    addBox(73f, 7.5f, -72f, 1.2f, 6f, 1.2f, darkAwning, MaterialKind.MATTE_PLASTER)
+    addBox(67f, 10.8f, -72f, 14f, 1.4f, 1f, redNeon, MaterialKind.EMISSIVE_NEON, emissive = 0.95f, hasCollider = false, blocksCamera = false)
 
     // --- PONTE VERMELHA (sul): tabuleiro sobre a avenida sul ---
     addBox(0f, 2.4f, 58f, 60f, 0.6f, 8f, redDeck, MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
     addBox(0f, 3.3f, 54.1f, 60f, 0.6f, 0.4f, redNeon, MaterialKind.EMISSIVE_NEON, emissive = 0.85f, hasCollider = false, blocksCamera = false)
     addBox(0f, 3.3f, 61.9f, 60f, 0.6f, 0.4f, redNeon, MaterialKind.EMISSIVE_NEON, emissive = 0.85f, hasCollider = false, blocksCamera = false)
     for (px in listOf(-20f, -7f, 7f, 20f)) {
-      addBox(px, 1.0f, 58f, 1.6f, 2f, 1.6f, rockDark, MaterialKind.MATTE_PLASTER)
+      addBox(px, 1.0f, 62.5f, 1.6f, 2f, 1.6f, rockDark, MaterialKind.MATTE_PLASTER)
     }
 
     // --- NOVOS BAIRROS: torres no anel externo ---
-    addPlacement(ModelPlacement("ken-building-g.rgm", -70f, -70f, chunk = "redland-norte")) // Bairro Alto NW
-    addPlacement(ModelPlacement("kc-hospital.rgm", 72f, -38f, chunk = "redland-leste")) // Hospital NE
-    addPlacement(ModelPlacement("ken-building-b.rgm", 72f, 10f, chunk = "redland-leste")) // Leste
-    addPlacement(ModelPlacement("quat-building-medium.rgm", -72f, -10f, yawDeg = 90f, chunk = "redland-oeste")) // Oeste
+    addPlacement(ModelPlacement("ken-building-g.rgm", -66f, -66f, chunk = "redland-norte")) // Bairro Alto NW
+    addPlacement(ModelPlacement("kc-hospital.rgm", 68f, -38f, chunk = "redland-leste")) // Hospital NE
+    addPlacement(ModelPlacement("ken-building-b.rgm", 68f, 10f, chunk = "redland-leste")) // Leste
+    addPlacement(ModelPlacement("quat-building-medium.rgm", -68f, -10f, yawDeg = 90f, chunk = "redland-oeste")) // Oeste
     addPlacement(ModelPlacement("kc-shopping.rgm", 70f, 40f, chunk = "redland-sul")) // Shopping SE
     addPlacement(ModelPlacement("kc-universidade.rgm", -70f, 40f, chunk = "redland-sul")) // Universidade SW
-    addPlacement(ModelPlacement("kc-biblioteca.rgm", -70f, 70f, chunk = "redland-sul")) // Biblioteca SW
-    addPlacement(ModelPlacement("kc-museu.rgm", 70f, 72f, chunk = "redland-sul")) // Museu SE
+    addPlacement(ModelPlacement("kc-biblioteca.rgm", -70f, 68f, chunk = "redland-sul")) // Biblioteca SW
+    addPlacement(ModelPlacement("kc-museu.rgm", 70f, 68f, chunk = "redland-sul")) // Museu SE
 
     // --- PARQUE REDLAND (sudeste): gramado, árvores e bancos ---
     val parkGrass = floatArrayOf(0.32f, 0.56f, 0.31f)
-    addBox(48f, 0.08f, 48f, 20f, 0.08f, 20f, parkGrass, MaterialKind.GRASS_FOLIAGE, hasCollider = false, blocksCamera = false)
-    addDetailedBench(44f, 42f, 180f)
-    addDetailedBench(52f, 54f, 0f)
+    addBox(44f, 0.08f, 44f, 14f, 0.08f, 14f, parkGrass, MaterialKind.GRASS_FOLIAGE, hasCollider = false, blocksCamera = false)
+    addDetailedBench(44f, 40f, 180f)
+    addDetailedBench(44f, 48f, 0f)
     val parkTrees = listOf(
-      Vec3(40f, 0f, 42f), Vec3(56f, 0f, 42f),
-      Vec3(40f, 0f, 54f), Vec3(56f, 0f, 54f),
+      Vec3(39f, 0f, 39f), Vec3(49f, 0f, 39f),
+      Vec3(39f, 0f, 49f), Vec3(49f, 0f, 49f),
     )
     treePositions += parkTrees
     for (t in parkTrees) {
@@ -632,17 +633,17 @@ class GhostCityWorld {
 
     // --- Mais árvores e postes ao longo da Avenida Redland ---
     val avenueTrees = listOf(
-      Vec3(-55f, 0f, -20f), Vec3(55f, 0f, -20f),
-      Vec3(-55f, 0f, 20f), Vec3(55f, 0f, 20f),
-      Vec3(-20f, 0f, -55f), Vec3(20f, 0f, 55f),
+      Vec3(-50.5f, 0f, -20f), Vec3(50.5f, 0f, -20f),
+      Vec3(-50.5f, 0f, 20f), Vec3(50.5f, 0f, 20f),
+      Vec3(-20f, 0f, -50.5f), Vec3(20f, 0f, 50.5f),
     )
     treePositions += avenueTrees
     for (t in avenueTrees) {
       solidColliders.add(AABB(t.x - 0.60f, 0f, t.z - 0.60f, t.x + 0.60f, 4f, t.z + 0.60f))
     }
     lampPositions += listOf(
-      Vec3(-55f, 0f, -55f), Vec3(55f, 0f, -55f),
-      Vec3(-55f, 0f, 55f), Vec3(55f, 0f, 55f),
+      Vec3(-50f, 0f, -50f), Vec3(50f, 0f, -50f),
+      Vec3(-50f, 0f, 50f), Vec3(50f, 0f, 50f),
       Vec3(-48f, 0f, 48f), Vec3(48f, 0f, -48f),
     )
   }
@@ -705,7 +706,7 @@ class GhostCityWorld {
     )
     val umbrellaPositions = listOf(
       Vec3(-16f, 0f, 20f), Vec3(16f, 0f, 20f),
-      Vec3(44f, 0f, 44f), Vec3(52f, 0f, 50f),
+      Vec3(44f, 0f, 44f), Vec3(48f, 0f, 46f),
     )
     for ((index, pos) in umbrellaPositions.withIndex()) {
       val color = umbrellaColors[index % umbrellaColors.size]
@@ -784,17 +785,16 @@ class GhostCityWorld {
     fun tower(cx: Float, cz: Float, w: Float, d: Float, h: Float, color: FloatArray, seed: Int) {
       val model = towerModels[seed % towerModels.size]
       val yaw = if (cz > 0f) 180f else 0f
-      addPlacement(ModelPlacement(model, cx, cz, yawDeg = yaw, chunk = chunkFor(cx, cz)))
-      // Arvore e poste na calcada do predio
-      addPlacement(ModelPlacement("kc-ipe-amarelo.rgm", cx + w * 0.62f, cz + d * 0.62f, chunk = chunkFor(cx, cz)))
-      addPlacement(ModelPlacement("kc-poste-luz.rgm", cx - w * 0.62f, cz + d * 0.62f, chunk = chunkFor(cx, cz), collide = false))
+      val sc = if (kotlin.math.abs(cx) > 80f && kotlin.math.abs(cz) > 80f) 0.85f else 0.9f
+      addPlacement(ModelPlacement(model, cx, cz, yawDeg = yaw, chunk = chunkFor(cx, cz), scale = sc))
+      // Sem arvore/poste no lote: os quarteiroes entre as avenidas de
+      // 80/105 nao tem calcada livre (2.6: nada na pista nem no lote vizinho).
     }
 
     fun house(cx: Float, cz: Float, color: FloatArray, seed: Int) {
       val model = houseModels[seed % houseModels.size]
       val yaw = if (cz > 0f) 180f else 0f
       addPlacement(ModelPlacement(model, cx, cz, yawDeg = yaw, chunk = chunkFor(cx, cz)))
-      addPlacement(ModelPlacement("br-arvore-ipe.rgm", cx + 7f, cz + 6f, chunk = chunkFor(cx, cz)))
     }
 
     // Bairros novos: grade de quarteiroes fora das avenidas (80/105) e do centro
@@ -804,8 +804,8 @@ class GhostCityWorld {
       for (bz in blockCenters) {
         seed++
         if (seed % 3 == 0) {
-          house(bx - 5f, bz - 4f, palette[seed % palette.size], seed)
-          house(bx + 6f, bz + 5f, palette[(seed + 3) % palette.size], seed + 1)
+          // Uma casa por quarteirao de 16m: duas invadiam as pistas (2.6).
+          house(bx, bz, palette[seed % palette.size], seed)
         } else {
           tower(bx, bz, 15f + (seed % 3) * 2f, 14f, 18f + (seed * 7 % 22), palette[seed % palette.size], seed)
         }
@@ -842,8 +842,8 @@ class GhostCityWorld {
     // Arvores e postes dos bairros novos
     val newTrees = ArrayList<Vec3>()
     for (p in listOf(-92f, -64f, 64f, 92f)) {
-      newTrees += Vec3(p, 0f, -74f); newTrees += Vec3(p, 0f, 74f)
-      newTrees += Vec3(-74f, 0f, p); newTrees += Vec3(74f, 0f, p)
+      newTrees += Vec3(p, 0f, -72.5f); newTrees += Vec3(p, 0f, 72.5f)
+      newTrees += Vec3(-72.5f, 0f, p); newTrees += Vec3(72.5f, 0f, p)
     }
     newTrees += listOf(Vec3(112f, 0f, 18f), Vec3(132f, 0f, 50f), Vec3(-122f, 0f, -122f), Vec3(122f, 0f, -122f))
     treePositions += newTrees
@@ -851,9 +851,8 @@ class GhostCityWorld {
       solidColliders.add(AABB(t.x - 0.60f, 0f, t.z - 0.60f, t.x + 0.60f, 4f, t.z + 0.60f))
     }
     lampPositions += listOf(
-      Vec3(-80f, 0f, -80f), Vec3(80f, 0f, -80f), Vec3(-80f, 0f, 80f), Vec3(80f, 0f, 80f),
-      Vec3(-105f, 0f, 0f), Vec3(105f, 0f, 0f), Vec3(0f, 0f, -105f), Vec3(0f, 0f, 105f),
-      Vec3(-92f, 0f, -92f), Vec3(92f, 0f, 92f),
+      Vec3(-86f, 0f, -86f), Vec3(86f, 0f, -86f), Vec3(-86f, 0f, 86f), Vec3(86f, 0f, 86f),
+      Vec3(-98.5f, 0f, 6f), Vec3(98.5f, 0f, -6f), Vec3(6f, 0f, -98.5f), Vec3(-6f, 0f, 98.5f),
     )
 
     // --- LOJA DE ARMAS REDLAND (sudeste, porta para o sul em z=98) ---
@@ -910,7 +909,7 @@ class GhostCityWorld {
         displayName = "Red Taxi Sedan",
         kind = VehicleKind.TAXI_SEDAN,
         colorRgb = floatArrayOf(0.95f, 0.78f, 0.18f),
-        position = Vec3(-9.5f, 0f, 26.8f),
+        position = Vec3(-9.5f, 0f, 23.6f),
         yawDeg = 90f,
       ),
       // Parked Mint/Cyan Sedan on the North-East plaza curb (just like screenshot!)
@@ -919,7 +918,7 @@ class GhostCityWorld {
         displayName = "Redland Compact",
         kind = VehicleKind.CITY_SEDAN,
         colorRgb = floatArrayOf(0.32f, 0.80f, 0.74f),
-        position = Vec3(10.5f, 0f, 26.8f),
+        position = Vec3(10.5f, 0f, 23.6f),
         yawDeg = -90f,
       ),
       // Parked Crimson Sport Coupe near West Açaí shop
@@ -928,7 +927,7 @@ class GhostCityWorld {
         displayName = "REDGOV Sport GT",
         kind = VehicleKind.SPORT_COUPE,
         colorRgb = floatArrayOf(0.86f, 0.18f, 0.28f),
-        position = Vec3(-26.8f, 0f, 8.5f),
+        position = Vec3(-23.6f, 0f, 8.5f),
         yawDeg = 0f,
       ),
       // Autonomous Traffic Cars cruising the Redland ring avenue
@@ -960,7 +959,7 @@ class GhostCityWorld {
         displayName = "SUV do Posto",
         kind = VehicleKind.SUV,
         colorRgb = floatArrayOf(0.86f, 0.18f, 0.28f),
-        position = Vec3(-52f, 0f, 36f),
+        position = Vec3(-49f, 0f, 36f),
         yawDeg = 180f,
       ),
       // Trânsito na Avenida Redland (anel externo, raio ~55)
@@ -1015,7 +1014,7 @@ class GhostCityWorld {
         displayName = "Redland Sport Lago",
         kind = VehicleKind.SPORT_COUPE,
         colorRgb = floatArrayOf(0.16f, 0.38f, 0.86f),
-        position = Vec3(104f, 0f, 24f),
+        position = Vec3(97f, 0f, 24f),
         yawDeg = 90f,
       ),
       VehicleState(
@@ -1023,7 +1022,7 @@ class GhostCityWorld {
         displayName = "Sedan Zona Norte",
         kind = VehicleKind.CITY_SEDAN,
         colorRgb = floatArrayOf(0.55f, 0.72f, 0.62f),
-        position = Vec3(-40f, 0f, -76f),
+        position = Vec3(-40f, 0f, -74.9f),
         yawDeg = 90f,
       ),
       // 2.1: trafego nas rodovias entre as cidades (ida e volta)
@@ -1089,7 +1088,7 @@ class GhostCityWorld {
         displayName = "Viatura Redland",
         kind = VehicleKind.POLICE,
         colorRgb = floatArrayOf(0.16f, 0.20f, 0.42f),
-        position = Vec3(84f, 0f, 58f),
+        position = Vec3(87f, 0f, 64f),
         yawDeg = 90f,
       ),
       VehicleState(
@@ -1097,7 +1096,7 @@ class GhostCityWorld {
         displayName = "Bombeiros Redland",
         kind = VehicleKind.FIRETRUCK,
         colorRgb = floatArrayOf(0.86f, 0.16f, 0.18f),
-        position = Vec3(-84f, 0f, -56f),
+        position = Vec3(-87f, 0f, -64f),
         yawDeg = 90f,
       ),
       VehicleState(
@@ -1105,7 +1104,7 @@ class GhostCityWorld {
         displayName = "Ambulância Vila Aurora",
         kind = VehicleKind.AMBULANCE,
         colorRgb = floatArrayOf(0.94f, 0.94f, 0.96f),
-        position = Vec3(462f, 0f, 54f),
+        position = Vec3(464f, 0f, 57.7f),
         yawDeg = 270f,
       ),
       VehicleState(
@@ -1113,7 +1112,7 @@ class GhostCityWorld {
         displayName = "Caminhão Porto Alto",
         kind = VehicleKind.TRUCK,
         colorRgb = floatArrayOf(0.24f, 0.48f, 0.88f),
-        position = Vec3(58f, 0f, -404f),
+        position = Vec3(58f, 0f, -396.5f),
         yawDeg = 180f,
       ),
       VehicleState(
@@ -1121,7 +1120,7 @@ class GhostCityWorld {
         displayName = "Hatch Esportivo",
         kind = VehicleKind.HATCHBACK,
         colorRgb = floatArrayOf(0.92f, 0.55f, 0.16f),
-        position = Vec3(-40f, 0f, 76f),
+        position = Vec3(-40f, 0f, 74.9f),
         yawDeg = 90f,
       ),
       VehicleState(
@@ -1129,7 +1128,7 @@ class GhostCityWorld {
         displayName = "Van RedCorp",
         kind = VehicleKind.VAN,
         colorRgb = floatArrayOf(0.12f, 0.55f, 0.58f),
-        position = Vec3(32f, 0f, 24f),
+        position = Vec3(20f, 0f, 20f),
         yawDeg = 0f,
       ),
       // Dirigiveis estacionados nas cidades novas
@@ -1138,7 +1137,7 @@ class GhostCityWorld {
         displayName = "Sedan Vila Aurora",
         kind = VehicleKind.CITY_SEDAN,
         colorRgb = floatArrayOf(0.55f, 0.72f, 0.62f),
-        position = Vec3(430f, 0f, 20f),
+        position = Vec3(436.2f, 0f, 19f),
         yawDeg = 180f,
       ),
       VehicleState(
@@ -1146,7 +1145,7 @@ class GhostCityWorld {
         displayName = "Taxi Porto Alto",
         kind = VehicleKind.TAXI_SEDAN,
         colorRgb = floatArrayOf(0.94f, 0.76f, 0.20f),
-        position = Vec3(-20f, 0f, -430f),
+        position = Vec3(-18f, 0f, -436.2f),
         yawDeg = 90f,
       ),
     )

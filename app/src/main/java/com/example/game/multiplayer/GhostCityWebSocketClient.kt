@@ -2,6 +2,7 @@ package com.example.game.multiplayer
 
 import com.example.engine.math.Vec3
 import com.example.game.model.PlayerPosture
+import com.example.game.model.VehicleKind
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -39,12 +40,19 @@ class GhostCityWebSocketClient(
       isInVehicle: Boolean,
       vehicleColorRgb: FloatArray,
       shirtColorRgb: FloatArray,
+      // 2.6: carro/banco reivindicado (null/-1 = a pe ou cliente antigo)
+      vehicleId: String?,
+      vehicleSeat: Int,
+      vehicleKind: VehicleKind?,
+      vehicleSpeed: Float,
     )
     fun onRemoteLeave(playerId: String)
     fun onRemoteHorn(pos: Vec3)
     fun onChatMessage(senderId: String, username: String, message: String)
     fun onMetricsUpdated(pingMs: Int, onlineCount: Int)
     fun onRoomReady(roomCode: String, created: Boolean)
+    /** Servidor recusou o banco (outro jogador ja estava nele) — 2.6. */
+    fun onSeatDenied(vehicleId: String, seat: Int) = Unit
     /** Sinalizacao WebRTC (voice_offer/answer/ice/join/leave) de um peer da sala. */
     fun onVoiceSignal(fromPeerId: String, type: String, payload: JSONObject) = Unit
   }
@@ -136,6 +144,11 @@ class GhostCityWebSocketClient(
     isInVehicle: Boolean,
     vehicleColor: FloatArray,
     shirtColor: FloatArray,
+    // 2.6 (aditivo, clientes antigos ignoram): carro + banco + tipo + veloc.
+    vehicleId: String? = null,
+    vehicleSeat: Int = -1,
+    vehicleKind: VehicleKind? = null,
+    vehicleSpeed: Float = 0f,
   ) {
     val ws = webSocket ?: return
     if (!connected) return
@@ -151,6 +164,10 @@ class GhostCityWebSocketClient(
       .put("inCar", isInVehicle)
       .put("carCol", JSONArray(listOf(vehicleColor[0], vehicleColor[1], vehicleColor[2])))
       .put("shirt", JSONArray(listOf(shirtColor[0], shirtColor[1], shirtColor[2])))
+      .put("veh", vehicleId ?: "")
+      .put("seat", if (isInVehicle) vehicleSeat else -1)
+      .put("vehKind", vehicleKind?.name ?: "")
+      .put("spd", vehicleSpeed.toDouble())
       .toString()
     ws.send(json)
   }
@@ -247,7 +264,15 @@ class GhostCityWebSocketClient(
         val inCar = json.optBoolean("inCar", false)
         val carCol = parseColorArray(json.optJSONArray("carCol"), floatArrayOf(0.95f, 0.78f, 0.18f))
         val shirtCol = parseColorArray(json.optJSONArray("shirt"), floatArrayOf(0.24f, 0.56f, 0.86f))
-        listener.onRemoteState(pid, uname, pos, yaw, posture, inCar, carCol, shirtCol)
+        // 2.6: campos aditivos; cliente antigo nao manda -> null/-1 (fantasma)
+        val vehId = json.optString("veh", "").takeIf { it.isNotBlank() && inCar }
+        val seat = if (vehId != null) json.optInt("seat", -1) else -1
+        val vehKind = VehicleKind.entries.firstOrNull { it.name == json.optString("vehKind", "") }
+        val vehSpeed = json.optDouble("spd", 0.0).toFloat()
+        listener.onRemoteState(
+          pid, uname, pos, yaw, posture, inCar, carCol, shirtCol,
+          vehId, seat, vehKind, vehSpeed,
+        )
       }
       "join" -> {
         val pid = json.optString("id")
@@ -274,6 +299,9 @@ class GhostCityWebSocketClient(
         if (from.isNotBlank() && from != currentPlayerId) {
           listener.onVoiceSignal(from, json.optString("type"), json)
         }
+      }
+      "seat_denied" -> {
+        listener.onSeatDenied(json.optString("veh", ""), json.optInt("seat", -1))
       }
       "horn" -> {
         val pid = json.optString("id")

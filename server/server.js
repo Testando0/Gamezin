@@ -11,6 +11,9 @@
  *   cliente -> {type:"join_room", room:"123456", id, username, shirt}
  *   servidor -> {type:"welcome", room, onlineCount}  ou  {type:"error", message}
  *   cliente -> {type:"state"|"chat"|"horn", ...}  (repassado para a sala)
+ *   state 2.6 traz veh/seat/vehKind/spd (aditivo): o servidor arbitra o
+ *   banco — dois jogadores no mesmo veh:seat, o segundo recebe
+ *   {type:"seat_denied", veh, seat} e o state dele nao e repassado.
  *   cliente -> {type:"ping", ts}  servidor -> {type:"pong", ts, onlineCount}
  *   servidor -> {type:"join"|"leave", id, username} para os outros da sala
  *   voz P2P (WebRTC): cliente -> {type:"voice_offer"|"voice_answer"|
@@ -29,6 +32,20 @@ const VOICE_TYPES = new Set(['voice_offer', 'voice_answer', 'voice_ice', 'voice_
 
 /** @type {Map<string, Set<object>>} codigo -> clientes */
 const rooms = new Map();
+
+/** 2.6: banco ocupado por sala: codigo -> Map("veh:seat" -> {client, ts}) */
+const seatClaims = new Map();
+const SEAT_CLAIM_TTL_MS = 4000; // state chega a ~15Hz / heartbeat 0.9s
+
+function releaseSeatClaims(client) {
+  if (!client.room) return;
+  const claims = seatClaims.get(client.room);
+  if (!claims) return;
+  for (const [key, claim] of claims) {
+    if (claim.client === client) claims.delete(key);
+  }
+  if (claims.size === 0) seatClaims.delete(client.room);
+}
 
 function generateRoomCode() {
   for (let attempt = 0; attempt < 200; attempt++) {
@@ -58,6 +75,7 @@ function broadcast(code, obj, except) {
 
 function leaveRoom(client) {
   if (!client.room) return;
+  releaseSeatClaims(client);
   const code = client.room;
   const set = rooms.get(code);
   client.room = null;
@@ -144,6 +162,34 @@ function handleMessage(client, text) {
       }
     }
     return;
+  }
+
+  if (msg.type === 'state') {
+    // Arbitragem de banco (2.6): cliente antigo nao manda veh/seat e
+    // passa direto; cliente novo reivindicando banco ocupado recebe
+    // seat_denied e troca de banco/desce (ver GameSimulation).
+    const veh = typeof msg.veh === 'string' ? msg.veh.slice(0, 80) : '';
+    const seat = Number.isInteger(msg.seat) ? msg.seat : -1;
+    if (veh && seat >= 0 && seat <= 5) {
+      let claims = seatClaims.get(client.room);
+      if (!claims) {
+        claims = new Map();
+        seatClaims.set(client.room, claims);
+      }
+      const key = veh + ':' + seat;
+      const now = Date.now();
+      const existing = claims.get(key);
+      if (existing && existing.client !== client && now - existing.ts < SEAT_CLAIM_TTL_MS) {
+        sendJson(client, { type: 'seat_denied', veh, seat });
+        return;
+      }
+      for (const [otherKey, claim] of claims) {
+        if (claim.client === client && otherKey !== key) claims.delete(otherKey);
+      }
+      claims.set(key, { client, ts: now });
+    } else {
+      releaseSeatClaims(client);
+    }
   }
 
   if (msg.type === 'state' || msg.type === 'chat' || msg.type === 'horn') {

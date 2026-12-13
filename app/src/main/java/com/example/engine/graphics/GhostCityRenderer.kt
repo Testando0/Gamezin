@@ -22,6 +22,7 @@ import com.example.game.model.PlayerState
 import com.example.game.model.ProjectedNametag
 import com.example.game.model.RemotePlayerState
 import com.example.game.model.VehicleKind
+import com.example.game.model.VehicleSeats
 import com.example.game.model.VehicleState
 import com.example.game.model.WeaponKind
 import com.example.game.model.WeaponSkinCatalog
@@ -444,12 +445,15 @@ class GhostCityRenderer(
     }
     skinnedThisFrame = 0
     for (npc in frame.npcs) {
+      if (npc.vehicleId != null) continue // sentada: sombra e a do carro
       Mat4.trs(npc.position.x, npc.position.y + 0.9f, npc.position.z, 0f, npc.yawDeg, 0f, 0.6f, 1.7f, 0.5f, modelMatrix)
       GLES32.glUniformMatrix4fv(uShadowModel, 1, false, modelMatrix, 0)
       cubeMesh.draw()
     }
     for (rp in frame.remotePlayers) {
-      if (rp.isInVehicle) {
+      if (rp.isInVehicle && rp.vehicleId != null) {
+        continue // carro real ja projetou sombra; ocupante sentado dentro
+      } else if (rp.isInVehicle) {
         Mat4.trs(rp.position.x, 0.85f, rp.position.z, 0f, rp.yawDeg, 0f, 2.1f, 1.3f, 4.3f, modelMatrix)
       } else {
         Mat4.trs(rp.position.x, rp.position.y + 0.9f, rp.position.z, 0f, rp.yawDeg, 0f, 0.65f, 1.7f, 0.55f, modelMatrix)
@@ -587,7 +591,7 @@ class GhostCityRenderer(
       val distSq = dx * dx + dz * dz
       if (distSq > maxDistSq) continue
       val simplified = preset.useFastShader && distSq > 484f
-      renderRemotePlayer(rp, preset.useFastShader, simplified)
+      renderRemotePlayer(rp, preset.useFastShader, simplified, frame.vehicles)
     }
 
     // Rastros dos tiros da Sexta Feira
@@ -602,9 +606,13 @@ class GhostCityRenderer(
       drawPart(cubeMesh, mx, my, mz2, 0f, yaw, 0f, 0.045f, 0.045f, len, 1.0f, 0.78f, 0.30f, MaterialKind.EMISSIVE_NEON, 1.2f)
     }
 
-    if (frame.player.vehicleId == null) {
-      renderProtagonist(frame.player)
+    // 2.6: protagonista aparece sentado no banco (motorista/passageiro)
+    val playerSeatPos = frame.player.vehicleId?.let { vid ->
+      frame.vehicles.firstOrNull { it.id == vid }?.let { v ->
+        VehicleSeats.seatWorldPosition(v, frame.player.vehicleSeat.coerceAtLeast(0))
+      }
     }
+    renderProtagonist(frame.player, playerSeatPos)
 
     renderMonumentSign()
   }
@@ -1272,7 +1280,14 @@ class GhostCityRenderer(
         p.rollDeg = sin(animTime * 2.6f) * 7f
         p.yOffset = 0.18f; p.forwardOffset = -0.68f
       }
-      else -> Unit // IDLE / DRIVING
+      PlayerPosture.DRIVING, PlayerPosture.PASSENGER -> {
+        // Sentado no banco do carro: mesma base do banco da praca,
+        // raiz ja vem na altura do assento (VehicleSeats).
+        p.pitchDeg = 2f; p.forwardOffset = -0.05f
+        p.blendClip = "crouch"; p.blendTime = 0.42f
+        p.blendWeight = 0.75f; p.loop = false; p.yOffset = 0.10f
+      }
+      else -> Unit // IDLE
     }
     return p
   }
@@ -1522,7 +1537,11 @@ class GhostCityRenderer(
     return true
   }
 
-  private fun renderProtagonist(p: PlayerState) {
+  private fun renderProtagonist(p: PlayerState, seatPos: Vec3? = null) {
+    val px = seatPos?.x ?: p.position.x
+    val py = seatPos?.y ?: p.position.y
+    val pz = seatPos?.z ?: p.position.z
+    val inVehicle = p.vehicleId != null
     // 2.4: skinned em TODA postura (deitado/nadando/sentado/comendo
     // inclusos); procedural so se o asset falhar.
     if (customPlayerGlb == null) {
@@ -1530,7 +1549,7 @@ class GhostCityRenderer(
         (p.posture == PlayerPosture.SITTING && p.eatingTimer > 0f)
       val pose = fillPosturePose(p.posture, p.animTime, eating)
       val outfit = OutfitCatalog.byId(p.outfitId)
-      val weaponVisible = p.weapon != WeaponKind.NONE &&
+      val weaponVisible = p.weapon != WeaponKind.NONE && !inVehicle &&
         p.posture != PlayerPosture.SWIMMING && p.posture != PlayerPosture.SITTING &&
         p.posture != PlayerPosture.EATING
       val aiming = weaponVisible && p.posture != PlayerPosture.PRONE &&
@@ -1547,8 +1566,8 @@ class GhostCityRenderer(
           body = if (outfit.skin.contains("feminine")) "feminine" else "medium",
           skin = outfit.skin,
           tintR = outfit.tintR, tintG = outfit.tintG, tintB = outfit.tintB,
-          x = p.position.x, y = p.position.y, z = p.position.z,
-          yawDeg = p.yawDeg, scale = 1.0f,
+          x = px, y = py, z = pz,
+          yawDeg = p.yawDeg, scale = if (inVehicle) 0.96f else 1.0f,
           clip = pose.clip, clipTime = pose.clipTime, loop = pose.loop,
           blendClip = if (aiming) "shoot" else pose.blendClip,
           blendTime = if (aiming) 0.53f else pose.blendTime,
@@ -1567,7 +1586,7 @@ class GhostCityRenderer(
     }
     if (customPlayerGlb != null) {
       val glb = customPlayerGlb!!
-      drawPart(glb.mesh, p.position.x, p.position.y, p.position.z, 0f, p.yawDeg, 0f, 1f, 1f, 1f, glb.baseColor[0], glb.baseColor[1], glb.baseColor[2], MaterialKind.MATTE_PLASTER, 0f)
+      drawPart(glb.mesh, px, py, pz, 0f, p.yawDeg, 0f, 1f, 1f, 1f, glb.baseColor[0], glb.baseColor[1], glb.baseColor[2], MaterialKind.MATTE_PLASTER, 0f)
       return
     }
 
@@ -1586,7 +1605,7 @@ class GhostCityRenderer(
       else -> 0f
     }
     val legSwing = if (speedFactor > 0f) sin(p.animTime * speedFactor) * swingAmp else 0f
-    val isSitting = p.posture == PlayerPosture.SITTING
+    val isSitting = p.posture == PlayerPosture.SITTING || inVehicle
     val armSwing = when {
       p.posture == PlayerPosture.EATING -> -55f + sin(p.animTime * 9f) * 18f
       isSitting && p.eatingTimer > 0f -> -40f + sin(p.animTime * 9f) * 16f
@@ -1607,17 +1626,17 @@ class GhostCityRenderer(
       else -> 0f
     }
     val rootY = when (p.posture) {
-      PlayerPosture.PRONE -> p.position.y + 0.24f
+      PlayerPosture.PRONE -> py + 0.24f
       // 2.3: raiz ABAIXO da superficie (position.y = surfaceY-0.30):
       // so cabeca/ombros/braco da bracada ficam fora da agua
-      PlayerPosture.SWIMMING -> p.position.y - 0.22f
-      else -> p.position.y
+      PlayerPosture.SWIMMING -> py - 0.22f
+      else -> py
     }
 
     renderArticulatedHumanoid(
-      px = p.position.x,
+      px = px,
       py = rootY,
-      pz = p.position.z,
+      pz = pz,
       yawDeg = p.yawDeg,
       bodyPitchDeg = bodyPitch,
       bodyRollDeg = 0f,
@@ -1633,15 +1652,17 @@ class GhostCityRenderer(
       isHandsomeProtagonist = true,
       simplifiedLod = false,
       isSitting = isSitting,
-      weapon = if (p.posture == PlayerPosture.SITTING || p.posture == PlayerPosture.PRONE || p.posture == PlayerPosture.SWIMMING) WeaponKind.NONE else p.weapon,
+      weapon = if (inVehicle || p.posture == PlayerPosture.SITTING || p.posture == PlayerPosture.PRONE || p.posture == PlayerPosture.SWIMMING) WeaponKind.NONE else p.weapon,
     )
   }
 
   private fun renderNpc(npc: NpcState, simplifiedLod: Boolean) {
+    val seatedInCar = npc.vehicleId != null
     val speedSq = npc.velocity.x * npc.velocity.x + npc.velocity.z * npc.velocity.z
     if (!simplifiedLod) {
       val speed = sqrt(speedSq)
       val (clip, clipTime, loop) = when {
+        seatedInCar -> Triple("idle", npc.animTime, true)
         npc.mood == NpcMood.RAGDOLL -> Triple("death", (4.5f - npc.ragdollTimer).coerceAtLeast(0f), false)
         npc.mood == NpcMood.SCARED -> Triple("run", npc.animTime * 1.9f, true)
         speed > 3.2f -> Triple("run", npc.animTime * 1.9f, true)
@@ -1677,7 +1698,7 @@ class GhostCityRenderer(
           }
         }
       }
-      val hostileAiming = npc.role == NpcRole.HOSTILE && npc.mood != NpcMood.RAGDOLL
+      val hostileAiming = !seatedInCar && npc.role == NpcRole.HOSTILE && npc.mood != NpcMood.RAGDOLL
       // Ragdoll: o clipe death termina com o corpo p/ tras (cabeca z=-1.26);
       // avanca a raiz conforme a queda p/ o corpo centrar na posicao.
       val fallProgress = if (npc.mood == NpcMood.RAGDOLL) {
@@ -1695,10 +1716,20 @@ class GhostCityRenderer(
           yawDeg = npc.yawDeg,
           scale = 0.94f + ((npc.id.hashCode() and 0x7fffffff) % 5) * 0.025f,
           clip = clip, clipTime = clipTime, loop = loop,
-          blendClip = if (hostileAiming) "shoot" else null,
-          blendTime = 0.53f, blendWeight = if (hostileAiming) 0.78f else 0f,
+          blendClip = when {
+            seatedInCar -> "crouch"
+            hostileAiming -> "shoot"
+            else -> null
+          },
+          blendTime = if (seatedInCar) 0.42f else 0.53f,
+          blendWeight = when {
+            seatedInCar -> 0.75f
+            hostileAiming -> 0.78f
+            else -> 0f
+          },
           weapon = if (hostileAiming) WeaponKind.PISTOL else WeaponKind.NONE,
-          yOffset = 0.05f * fallProgress,
+          yOffset = if (seatedInCar) 0.10f else 0.05f * fallProgress,
+          pitchDeg = if (seatedInCar) 2f else 0f,
           forwardOffset = 0.60f * fallProgress,
           weaponSkin = WeaponSkinDef("sexta", "Sexta", 0, 0.30f, 0.10f, 0.14f, 0.35f),
           weaponKick = npcKick,
@@ -1706,6 +1737,7 @@ class GhostCityRenderer(
       ) return
     }
     val legSwing = when {
+      seatedInCar -> 0f
       npc.mood == NpcMood.RAGDOLL -> sin(npc.animTime * 14f) * 40f
       speedSq > 0.04f -> sin(npc.animTime * (if (npc.mood == NpcMood.SCARED) 11f else 6.2f)) * 26f
       else -> 0f
@@ -1737,12 +1769,29 @@ class GhostCityRenderer(
       shoesR = 0.22f, shoesG = 0.22f, shoesB = 0.25f,
       isHandsomeProtagonist = false,
       simplifiedLod = simplifiedLod,
-      weapon = if (npc.role == NpcRole.HOSTILE && npc.mood != NpcMood.RAGDOLL) WeaponKind.PISTOL else WeaponKind.NONE,
+      isSitting = seatedInCar,
+      weapon = if (!seatedInCar && npc.role == NpcRole.HOSTILE && npc.mood != NpcMood.RAGDOLL) WeaponKind.PISTOL else WeaponKind.NONE,
     )
   }
 
-  private fun renderRemotePlayer(rp: RemotePlayerState, fastMode: Boolean, simplifiedLod: Boolean) {
-    if (rp.isInVehicle) {
+  private fun renderRemotePlayer(
+    rp: RemotePlayerState,
+    fastMode: Boolean,
+    simplifiedLod: Boolean,
+    vehicles: List<VehicleState> = emptyList(),
+  ) {
+    // 2.6: com veh/seat o carro real (local ou replica) ja e desenhado;
+    // aqui so o ocupante sentado no banco. Sem veh = cliente antigo,
+    // mantem o carro fantasma generico abaixo.
+    val seatedPos: Vec3? = if (rp.isInVehicle && rp.vehicleId != null && rp.vehicleSeat >= 0) {
+      val syncId = rp.vehicleId
+      val v = vehicles.firstOrNull { it.id == syncId }
+        ?: vehicles.firstOrNull { syncId.startsWith(it.id + "@") }
+      if (v != null) VehicleSeats.seatWorldPosition(v, rp.vehicleSeat) else rp.position
+    } else {
+      null
+    }
+    if (rp.isInVehicle && seatedPos == null) {
       val rad = rp.yawDeg * (PI.toFloat() / 180f)
       val sinY = sin(rad)
       val cosY = cos(rad)
@@ -1774,7 +1823,14 @@ class GhostCityRenderer(
     // procedural so no LOD simplificado longe ou se o asset falhar.
     if (!simplifiedLod) {
       val eating = rp.posture == PlayerPosture.EATING
-      val pose = fillPosturePose(rp.posture, rp.animTime, eating)
+      val pose = fillPosturePose(
+        if (seatedPos != null) {
+          if (rp.vehicleSeat == 0) PlayerPosture.DRIVING else PlayerPosture.PASSENGER
+        } else {
+          rp.posture
+        },
+        rp.animTime, eating,
+      )
       val h = rp.id.hashCode() and 0x7fffffff
       if (renderSkinned(
           id = "remote_${rp.id}",
@@ -1783,8 +1839,10 @@ class GhostCityRenderer(
           tintR = (rp.shirtColorRgb[0] * 1.5f).coerceIn(0.40f, 1.12f),
           tintG = (rp.shirtColorRgb[1] * 1.5f).coerceIn(0.40f, 1.12f),
           tintB = (rp.shirtColorRgb[2] * 1.5f).coerceIn(0.40f, 1.12f),
-          x = rp.position.x, y = rp.position.y, z = rp.position.z,
-          yawDeg = rp.yawDeg, scale = 1.0f,
+          x = seatedPos?.x ?: rp.position.x,
+          y = seatedPos?.y ?: rp.position.y,
+          z = seatedPos?.z ?: rp.position.z,
+          yawDeg = rp.yawDeg, scale = if (seatedPos != null) 0.96f else 1.0f,
           clip = pose.clip, clipTime = pose.clipTime, loop = pose.loop,
           blendClip = pose.blendClip, blendTime = pose.blendTime,
           blendWeight = pose.blendWeight,
@@ -1832,11 +1890,11 @@ class GhostCityRenderer(
       else -> rp.position.y
     }
 
-    val isSitting = rp.posture == PlayerPosture.SITTING
+    val isSitting = rp.posture == PlayerPosture.SITTING || seatedPos != null
     renderArticulatedHumanoid(
-      px = rp.position.x,
-      py = rootY,
-      pz = rp.position.z,
+      px = seatedPos?.x ?: rp.position.x,
+      py = if (seatedPos != null) seatedPos.y else rootY,
+      pz = seatedPos?.z ?: rp.position.z,
       yawDeg = rp.yawDeg,
       bodyPitchDeg = bodyPitch,
       bodyRollDeg = 0f,
@@ -1863,7 +1921,11 @@ class GhostCityRenderer(
       val dx = npc.position.x - frame.cameraPos.x
       val dz = npc.position.z - frame.cameraPos.z
       if (dx * dx + dz * dz > maxDistSq) continue
-      val headY = npc.position.y + if (npc.mood == NpcMood.RAGDOLL) 1.15f else 2.25f
+      val headY = npc.position.y + when {
+        npc.vehicleId != null -> 1.85f
+        npc.mood == NpcMood.RAGDOLL -> 1.15f
+        else -> 2.25f
+      }
       val clipX = viewProjMatrix[0] * npc.position.x + viewProjMatrix[4] * headY + viewProjMatrix[8] * npc.position.z + viewProjMatrix[12]
       val clipY = viewProjMatrix[1] * npc.position.x + viewProjMatrix[5] * headY + viewProjMatrix[9] * npc.position.z + viewProjMatrix[13]
       val clipW = viewProjMatrix[3] * npc.position.x + viewProjMatrix[7] * headY + viewProjMatrix[11] * npc.position.z + viewProjMatrix[15]
@@ -1885,6 +1947,7 @@ class GhostCityRenderer(
       if (dx * dx + dz * dz > maxDistSq) continue
 
       val headY = rp.position.y + when {
+        rp.isInVehicle && rp.vehicleSeat >= 1 -> 1.80f
         rp.isInVehicle -> 2.15f
         rp.posture == PlayerPosture.PRONE -> 1.15f
         rp.posture == PlayerPosture.CROUCH -> 1.75f
@@ -2144,6 +2207,7 @@ class GhostCityRenderer(
     }
 
     for (npc in frame.npcs) {
+      if (npc.vehicleId != null) continue
       Mat4.trs(npc.position.x, 0.17f, npc.position.z, 0f, 0f, 0f, 0.95f, 1f, 0.95f, modelMatrix)
       GLES32.glUniformMatrix4fv(uBlobModel, 1, false, modelMatrix, 0)
       GLES32.glUniform1f(uBlobAlpha, 0.30f)
@@ -2158,7 +2222,9 @@ class GhostCityRenderer(
     }
 
     for (rp in frame.remotePlayers) {
-      if (rp.isInVehicle) {
+      if (rp.isInVehicle && rp.vehicleId != null) {
+        continue // blob do carro real ja desenhado
+      } else if (rp.isInVehicle) {
         Mat4.trs(rp.position.x, 0.05f, rp.position.z, 0f, rp.yawDeg, 0f, 2.5f, 1f, 4.7f, modelMatrix)
         GLES32.glUniformMatrix4fv(uBlobModel, 1, false, modelMatrix, 0)
         GLES32.glUniform1f(uBlobAlpha, 0.40f)

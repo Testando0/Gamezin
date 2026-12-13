@@ -16,6 +16,8 @@ enum class PlayerPosture(val label: String) {
   EATING("Comendo"),
   SITTING("Sentado"),
   DRIVING("Dirigindo"),
+  // 2.6: passageiro sentado num banco do carro (sem dirigir/atirar)
+  PASSENGER("Passageiro"),
   SWIMMING("Nadando"),
 }
 
@@ -40,6 +42,8 @@ data class PlayerState(
   val hunger: Float = 86f,
   val cash: Int = 500,
   val vehicleId: String? = null,
+  /** 2.6: banco ocupado: -1 a pe, 0 motorista, >=1 passageiro. */
+  val vehicleSeat: Int = -1,
   val benchId: String? = null,
   val weapon: WeaponKind = WeaponKind.NONE,
   val ammo: Int = 0,
@@ -96,7 +100,10 @@ data class VehicleState(
   val pitchDeg: Float = 0f,
   val rollDeg: Float = 0f,
   val isTraffic: Boolean = false,
+  /** true = jogador LOCAL dirigindo (fisica local). Passageiro local NAO liga isto. */
   val isOccupiedByPlayer: Boolean = false,
+  /** 2.6: id do jogador remoto dirigindo este carro (transform vem da rede). */
+  val remoteDriverId: String? = null,
   val hornTimer: Float = 0f,
   val routeWaypoints: List<Vec3> = emptyList(),
   val currentWaypointIdx: Int = 0,
@@ -120,6 +127,91 @@ data class VehicleState(
   }
 
   override fun hashCode(): Int = id.hashCode()
+}
+
+/**
+ * Bancos por tipo de veiculo (2.6). Banco 0 = motorista (lado esquerdo,
+ * -X local, mesmo lado da saida antiga), 1 = passageiro da frente (+X),
+ * depois traseiros esquerdo/direito/meio e terceira fileira.
+ * Frente do modelo Kenney = +Z local. offset = (lateral, altura da raiz
+ * do personagem sentado, longitudinal) no espaco do carro.
+ */
+object VehicleSeats {
+  fun seatCount(kind: VehicleKind): Int = when (kind) {
+    VehicleKind.SPORT_COUPE, VehicleKind.RACE, VehicleKind.RACE_FUTURE -> 2
+    VehicleKind.TRUCK -> 3
+    VehicleKind.TAXI_SEDAN, VehicleKind.CITY_SEDAN, VehicleKind.HATCHBACK,
+    VehicleKind.POLICE, VehicleKind.AMBULANCE, VehicleKind.FIRETRUCK -> 4
+    VehicleKind.SUV, VehicleKind.LUXURY_SUV -> 5
+    VehicleKind.VAN, VehicleKind.DELIVERY -> 6
+  }
+
+  fun seatLabel(kind: VehicleKind, seat: Int): String = when {
+    seat == 0 -> "motorista"
+    seat == 1 -> "passageiro da frente"
+    seat == 2 && seatCount(kind) == 3 -> "banco do meio da cabine"
+    seat == 2 -> "banco de trás (esquerda)"
+    seat == 3 -> "banco de trás (direita)"
+    seat == 4 && seatCount(kind) == 5 -> "banco de trás (meio)"
+    else -> "terceira fileira"
+  }
+
+  /** Offset local (x=lateral, y=raiz sentada, z=longitudinal, frente=+Z). */
+  fun seatOffset(kind: VehicleKind, seat: Int): Vec3 {
+    val count = seatCount(kind)
+    val s = seat.coerceIn(0, count - 1)
+    // Cabine: frente/traseira/terceira fileira + altura do assento por tipo.
+    val (frontZ, rearZ, thirdZ, seatY, lateral) = when (kind) {
+      VehicleKind.RACE, VehicleKind.RACE_FUTURE ->
+        SeatGeom(0.02f, -0.85f, -1.55f, -0.10f, 0.34f)
+      VehicleKind.SPORT_COUPE, VehicleKind.HATCHBACK ->
+        SeatGeom(0.22f, -0.72f, -1.45f, 0.02f, 0.40f)
+      VehicleKind.SUV, VehicleKind.LUXURY_SUV ->
+        SeatGeom(0.34f, -0.68f, -1.45f, 0.14f, 0.42f)
+      VehicleKind.VAN, VehicleKind.DELIVERY, VehicleKind.AMBULANCE,
+      VehicleKind.FIRETRUCK ->
+        SeatGeom(0.72f, -0.28f, -1.28f, 0.18f, 0.42f)
+      VehicleKind.TRUCK ->
+        SeatGeom(0.78f, -0.30f, -1.30f, 0.16f, 0.48f)
+      else -> SeatGeom(0.26f, -0.78f, -1.50f, 0.08f, 0.42f)
+    }
+    return when {
+      count == 3 -> when (s) { // caminhao: banco corrido da cabine
+        0 -> Vec3(-lateral, seatY, frontZ)
+        1 -> Vec3(lateral, seatY, frontZ)
+        else -> Vec3(0f, seatY, frontZ)
+      }
+      s == 0 -> Vec3(-lateral, seatY, frontZ)
+      s == 1 -> Vec3(lateral, seatY, frontZ)
+      s == 2 -> Vec3(-lateral, seatY, rearZ)
+      s == 3 -> Vec3(lateral, seatY, rearZ)
+      count == 5 -> Vec3(0f, seatY, rearZ) // SUV: meio do banco traseiro
+      s == 4 -> Vec3(-lateral, seatY, thirdZ)
+      else -> Vec3(lateral, seatY, thirdZ)
+    }
+  }
+
+  private data class SeatGeom(
+    val frontZ: Float, val rearZ: Float, val thirdZ: Float,
+    val seatY: Float, val lateral: Float,
+  )
+
+  /** Posicao mundial da raiz do personagem sentado neste banco. */
+  fun seatWorldPosition(vehicle: VehicleState, seat: Int): Vec3 {
+    val off = seatOffset(vehicle.kind, seat)
+    val rad = vehicle.yawDeg * (kotlin.math.PI.toFloat() / 180f)
+    val cosY = kotlin.math.cos(rad)
+    val sinY = kotlin.math.sin(rad)
+    return Vec3(
+      vehicle.position.x + off.x * cosY + off.z * sinY,
+      vehicle.position.y + off.y,
+      vehicle.position.z - off.x * sinY + off.z * cosY,
+    )
+  }
+
+  /** Lado da porta deste banco: -1 esquerda (motorista), +1 direita. */
+  fun seatSide(kind: VehicleKind, seat: Int): Float =
+    if (seatOffset(kind, seat).x < -0.05f) -1f else 1f
 }
 
 enum class NpcRole {
@@ -164,6 +256,9 @@ data class NpcState(
   val aggroTimer: Float = 0f,
   val sinceHitTimer: Float = 99f,
   val strafeDir: Float = 1f,
+  // 2.6: NPC acompanhante sentado num carro (so existe neste cliente)
+  val vehicleId: String? = null,
+  val vehicleSeat: Int = -1,
 ) {
   override fun equals(other: Any?): Boolean {
     if (this === other) return true
@@ -232,7 +327,12 @@ data class InventoryItem(
 
 sealed class ContextualAction {
   data object None : ContextualAction()
-  data class EnterVehicle(val vehicleId: String, val vehicleName: String) : ContextualAction()
+  /** seat: 0 = motorista, >=1 = passageiro (2.6). Lado do carro decide. */
+  data class EnterVehicle(
+    val vehicleId: String,
+    val vehicleName: String,
+    val seat: Int = 0,
+  ) : ContextualAction()
   data class ExitVehicle(val vehicleId: String) : ContextualAction()
   data class TalkShopClerk(val shopId: String, val shopName: String, val clerkName: String) : ContextualAction()
   data class SitOnBench(val benchId: String) : ContextualAction()
@@ -297,6 +397,11 @@ data class RemotePlayerState(
   val posture: PlayerPosture = PlayerPosture.IDLE,
   val animTime: Float = 0f,
   val isInVehicle: Boolean = false,
+  /** 2.6: carro/banco do jogador remoto (null/-1 = cliente antigo ou a pe). */
+  val vehicleId: String? = null,
+  val vehicleSeat: Int = -1,
+  val vehicleKind: VehicleKind? = null,
+  val vehicleSpeed: Float = 0f,
   val vehicleColorRgb: FloatArray = floatArrayOf(0.95f, 0.78f, 0.18f),
   val shirtColorRgb: FloatArray = floatArrayOf(0.24f, 0.56f, 0.86f),
   val lastChatMessage: String? = null,
@@ -313,6 +418,8 @@ data class RemotePlayerState(
       yawDeg == other.yawDeg &&
       posture == other.posture &&
       isInVehicle == other.isInVehicle &&
+      vehicleId == other.vehicleId &&
+      vehicleSeat == other.vehicleSeat &&
       lastChatMessage == other.lastChatMessage
   }
 
@@ -346,6 +453,11 @@ data class HudSnapshot(
   val isCrouching: Boolean = false,
   val isProne: Boolean = false,
   val isInVehicle: Boolean = false,
+  /** 2.6: HUD pode esconder gas/freio/volante quando passageiro. */
+  val isPassenger: Boolean = false,
+  val vehicleSeat: Int = -1,
+  val vehicleSeatCount: Int = 0,
+  val vehiclePassengerCount: Int = 0,
   val vehicleName: String = "",
   val vehicleSpeedKmh: Int = 0,
   val contextualAction: ContextualAction = ContextualAction.None,
@@ -447,7 +559,7 @@ object ElevatorLayout {
   const val DOOR_HALF_Z = 0.95f
 
   fun dockCenter(floor: Int): Vec3 = when (floor) {
-    3 -> Vec3(52.4f, 0f, 46f)
+    3 -> Vec3(49.5f, 0f, 46f)
     5 -> Vec3(32.6f, 0f, 46f)
     else -> Vec3(9.6f, 0f, 46f)
   }

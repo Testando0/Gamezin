@@ -34,6 +34,7 @@ import com.example.game.model.ShopDefinition
 import com.example.game.model.TracerEffect
 import com.example.game.model.ShopItem
 import com.example.game.model.VehicleKind
+import com.example.game.model.VehicleSeats
 import com.example.game.model.VehicleState
 import com.example.game.model.WeaponKind
 import com.example.game.model.WeaponSkinCatalog
@@ -164,6 +165,7 @@ class GameSimulation(
   private var lastSentYaw = 180f
   private var lastSentPosture = PlayerPosture.IDLE
   private var lastSentInVehicle = false
+  private var lastSentVehicleKey = "" // "vehId:seat" (2.6)
 
   // Chat de voz por proximidade (2.5): P2P WebRTC, sinalizacao pela sala.
   private var voiceSyncAccum = 0f
@@ -183,6 +185,7 @@ class GameSimulation(
           if (status == MultiplayerStatus.DISCONNECTED || status == MultiplayerStatus.ERROR) {
             voiceManager.shutdown()
             remotePlayers.clear()
+            releaseAllRemoteDriversLocked()
             multiplayerPingMs = 0
             onlineCount = 1
             roomCode = null
@@ -211,9 +214,40 @@ class GameSimulation(
         isInVehicle: Boolean,
         vehicleColorRgb: FloatArray,
         shirtColorRgb: FloatArray,
+        vehicleId: String?,
+        vehicleSeat: Int,
+        vehicleKind: VehicleKind?,
+        vehicleSpeed: Float,
       ) {
         synchronized(stateLock) {
           val existing = remotePlayers[playerId]
+          // Motorista remoto: garante o carro local (replica se for carro
+          // comprado que so existe no aparelho dele) e marca quem dirige.
+          var localVehicleId: String? = null
+          if (isInVehicle && vehicleId != null && vehicleSeat >= 0) {
+            localVehicleId = ensureRemoteVehicleLocked(
+              vehicleId, vehicleKind, vehicleColorRgb, pos, yawDeg,
+            )
+          }
+          if (existing?.vehicleSeat == 0 && existing.vehicleId != null &&
+            (vehicleSeat != 0 || vehicleId != existing.vehicleId)
+          ) {
+            releaseRemoteDriverLocked(playerId)
+          }
+          if (localVehicleId != null && vehicleSeat == 0) {
+            val idx = vehicles.indexOfFirst { it.id == localVehicleId }
+            if (idx >= 0) {
+              val v = vehicles[idx]
+              val snapCar = v.position.xzDistanceTo(pos) > 16f
+              vehicles[idx] = v.copy(
+                remoteDriverId = playerId,
+                isTraffic = false,
+                position = if (snapCar) pos else v.position,
+                yawDeg = if (snapCar) yawDeg else v.yawDeg,
+                speed = vehicleSpeed,
+              )
+            }
+          }
           if (existing == null) {
             remotePlayers[playerId] = RemotePlayerState(
               id = playerId,
@@ -224,6 +258,10 @@ class GameSimulation(
               targetYawDeg = yawDeg,
               posture = posture,
               isInVehicle = isInVehicle,
+              vehicleId = if (isInVehicle) vehicleId else null,
+              vehicleSeat = if (isInVehicle) vehicleSeat else -1,
+              vehicleKind = vehicleKind,
+              vehicleSpeed = vehicleSpeed,
               vehicleColorRgb = vehicleColorRgb,
               shirtColorRgb = shirtColorRgb,
             )
@@ -237,16 +275,34 @@ class GameSimulation(
               targetYawDeg = yawDeg,
               posture = posture,
               isInVehicle = isInVehicle,
+              vehicleId = if (isInVehicle) vehicleId else null,
+              vehicleSeat = if (isInVehicle) vehicleSeat else -1,
+              vehicleKind = vehicleKind,
+              vehicleSpeed = vehicleSpeed,
               vehicleColorRgb = vehicleColorRgb,
               shirtColorRgb = shirtColorRgb,
             )
           }
           onlineCount = max(onlineCount, remotePlayers.size + 1)
+          resolveSeatConflictsLocked()
         }
+      }
+
+      override fun onSeatDenied(vehicleId: String, seat: Int) {
+        synchronized(stateLock) {
+          // Servidor: outro jogador ja estava neste banco. Troca de banco
+          // (ou desce) em vez de ficar sobreposto.
+          val v = player.vehicleId?.let { vid -> vehicles.firstOrNull { it.id == vid } }
+          if (v != null && player.vehicleSeat == seat && syncVehicleId(v) == vehicleId) {
+            moveLocalToFreeSeatOrExitLocked(v, "Esse banco já estava ocupado!")
+          }
+        }
+        pushHudNow()
       }
 
       override fun onRemoteLeave(playerId: String) {
         synchronized(stateLock) {
+          releaseRemoteDriverLocked(playerId)
           val removed = remotePlayers.remove(playerId)
           onlineCount = max(1, remotePlayers.size + 1)
           if (removed != null) {
@@ -389,6 +445,7 @@ class GameSimulation(
     val pSnapshot: PlayerState
     val shirtSnapshot: FloatArray
     val carColor: FloatArray
+    var activeCarSnapshot: VehicleState? = null
     synchronized(stateLock) {
       playerUsername = finalName
       localShirtColor = shirtColorFromName(finalName)
@@ -401,6 +458,7 @@ class GameSimulation(
       shirtSnapshot = localShirtColor
       val activeCar = player.vehicleId?.let { vid -> vehicles.firstOrNull { it.id == vid } }
       carColor = activeCar?.colorRgb ?: floatArrayOf(0.95f, 0.78f, 0.18f)
+      activeCarSnapshot = activeCar
     }
     wsClient.updateUsername(finalName)
     if (shouldBroadcast) {
@@ -412,6 +470,10 @@ class GameSimulation(
           isInVehicle = pSnapshot.vehicleId != null,
           vehicleColor = carColor,
           shirtColor = shirtSnapshot,
+          vehicleId = activeCarSnapshot?.let { syncVehicleId(it) },
+          vehicleSeat = pSnapshot.vehicleSeat,
+          vehicleKind = activeCarSnapshot?.kind,
+          vehicleSpeed = activeCarSnapshot?.speed ?: 0f,
         )
       }
     }
@@ -466,6 +528,7 @@ class GameSimulation(
         roomCode = null
         currentRoom = ""
         remotePlayers.clear()
+        releaseAllRemoteDriversLocked()
         multiplayerStatus = MultiplayerStatus.DISCONNECTED
         multiplayerStatusDetail = null
         multiplayerPingMs = 0
@@ -636,6 +699,7 @@ class GameSimulation(
       for (i in npcs.indices) {
         val npc = npcs[i]
         if (npc.role == NpcRole.CLERK || npc.mood == NpcMood.RAGDOLL) continue
+        if (npc.vehicleId != null) continue // acompanhante dentro do carro
         val dx = npc.position.x - player.position.x
         val dz = npc.position.z - player.position.z
         val dist = sqrt(dx * dx + dz * dz)
@@ -769,7 +833,7 @@ class GameSimulation(
       val action = computeContextualAction()
       when (action) {
         is ContextualAction.ExitVehicle -> exitVehicleLocked()
-        is ContextualAction.EnterVehicle -> enterVehicleLocked(action.vehicleId)
+        is ContextualAction.EnterVehicle -> enterVehicleLocked(action.vehicleId, action.seat)
         is ContextualAction.StandUpFromBench -> standUpFromBenchLocked()
         is ContextualAction.SitOnBench -> sitOnBenchLocked(action.benchId)
         is ContextualAction.TalkShopClerk -> {
@@ -1505,8 +1569,17 @@ class GameSimulation(
             it.ownedByPlayer && it.catalogId == catalog.id
           }
           if (ownedVehicle != null && player.vehicleId == ownedVehicle.id) {
-            player = player.copy(vehicleId = null, posture = PlayerPosture.IDLE)
+            player = player.copy(
+              vehicleId = null, vehicleSeat = -1, posture = PlayerPosture.IDLE,
+            )
             sfx.stopEngine()
+          }
+          if (ownedVehicle != null) {
+            for (i in npcs.indices) {
+              if (npcs[i].vehicleId == ownedVehicle.id) {
+                ejectNpcBesideCarLocked(i, ownedVehicle)
+              }
+            }
           }
           vehicles.removeAll { it.ownedByPlayer && it.catalogId == catalog.id }
           ownedCarCatalogIds.remove(catalog.id)
@@ -1639,6 +1712,7 @@ class GameSimulation(
         weapon = weapon,
         ammo = state["ammo"]?.toIntOrNull()?.coerceAtLeast(0) ?: player.ammo,
         vehicleId = null,
+        vehicleSeat = -1,
         benchId = null,
         posture = PlayerPosture.IDLE,
       )
@@ -1722,12 +1796,17 @@ class GameSimulation(
         updatePlayer(dt)
         updateJobLocked()
         updateVehicles(dt)
+        // Replicas de carro comprado sem ninguem dentro somem
+        if (vehicles.any { it.id.contains('@') && it.remoteDriverId == null }) {
+          vehicles.filter { it.id.contains('@') }.forEach { cleanupReplicaLocked(it) }
+        }
         updateNpcs(dt)
         updateTracers(dt)
         updateHungerAndHealth(dt)
       }
 
       updateRemotePlayers(dt)
+      syncLocalPlayerToVehicleLocked(advanceAnim = false)
       updateMultiplayerNetwork(dt)
       updateCamera(dt)
 
@@ -1777,6 +1856,24 @@ class GameSimulation(
         chatTimer = nextChatTimer,
         lastChatMessage = nextChat,
       )
+      // Carro dirigido por remoto acompanha o motorista interpolado:
+      // passageiro local/remoto e NPC sentado vao junto (2.6).
+      if (rp.vehicleSeat == 0 && rp.vehicleId != null) {
+        val localId = localVehicleIdForSync(rp.vehicleId)
+        val idx = if (localId == null) -1 else vehicles.indexOfFirst { it.id == localId }
+        if (idx >= 0 && vehicles[idx].remoteDriverId == id) {
+          val v = vehicles[idx]
+          vehicles[idx] = v.copy(
+            position = nextPos,
+            yawDeg = nextYaw,
+            speed = rp.vehicleSpeed,
+            wheelSpinDeg = (v.wheelSpinDeg + rp.vehicleSpeed * 110f * dt) % 360f,
+            pitchDeg = lerp(v.pitchDeg, 0f, dt * 6f),
+            rollDeg = lerp(v.rollDeg, 0f, dt * 6f),
+            sinkDepth = sinkDepthFor(v, nextPos.x, nextPos.z, dt),
+          )
+        }
+      }
     }
   }
 
@@ -1788,10 +1885,17 @@ class GameSimulation(
     pingAccum += dt
 
     val inVehicle = player.vehicleId != null
+    val activeCarNow = player.vehicleId?.let { vid -> vehicles.firstOrNull { it.id == vid } }
+    val vehicleKey = if (activeCarNow != null) {
+      "${syncVehicleId(activeCarNow)}:${player.vehicleSeat}"
+    } else {
+      ""
+    }
     val moved = player.position.xzDistanceTo(lastSentPos) > 0.04f ||
       abs(player.yawDeg - lastSentYaw) > 1.5f ||
       player.posture != lastSentPosture ||
-      inVehicle != lastSentInVehicle
+      inVehicle != lastSentInVehicle ||
+      vehicleKey != lastSentVehicleKey
 
     if ((moved && stateSendAccum >= 0.066f) || heartbeatAccum >= 0.9f) {
       stateSendAccum = 0f
@@ -1800,8 +1904,9 @@ class GameSimulation(
       lastSentYaw = player.yawDeg
       lastSentPosture = player.posture
       lastSentInVehicle = inVehicle
+      lastSentVehicleKey = vehicleKey
 
-      val activeCar = player.vehicleId?.let { vid -> vehicles.firstOrNull { it.id == vid } }
+      val activeCar = activeCarNow
       val carCol = activeCar?.colorRgb ?: floatArrayOf(0.95f, 0.78f, 0.18f)
       val pSnapshot = player
       val shirtSnapshot = localShirtColor
@@ -1814,6 +1919,10 @@ class GameSimulation(
           isInVehicle = inVehicle,
           vehicleColor = carCol,
           shirtColor = shirtSnapshot,
+          vehicleId = activeCar?.let { syncVehicleId(it) },
+          vehicleSeat = pSnapshot.vehicleSeat,
+          vehicleKind = activeCar?.kind,
+          vehicleSpeed = activeCar?.speed ?: 0f,
         )
       }
     }
@@ -1822,6 +1931,8 @@ class GameSimulation(
     voiceSyncAccum += dt
     if (voiceSyncAccum >= 0.5f) {
       voiceSyncAccum = 0f
+      // Posicao de quem esta no carro ja e o banco/centro do carro,
+      // entao a voz usa a posicao do carro automaticamente (2.6).
       val distances = HashMap<String, Float>()
       for (rp in remotePlayers.values) {
         distances[rp.id] = player.position.xzDistanceTo(rp.position)
@@ -1846,17 +1957,10 @@ class GameSimulation(
   }
 
   private fun updatePlayer(dt: Float) {
-    val activeVehicleId = player.vehicleId
-    if (activeVehicleId != null) {
-      val v = vehicles.firstOrNull { it.id == activeVehicleId }
-      if (v != null) {
-        player = player.copy(
-          position = v.position,
-          yawDeg = v.yawDeg,
-          posture = PlayerPosture.DRIVING,
-          animTime = player.animTime + dt,
-        )
-      }
+    if (player.vehicleId != null) {
+      // Motorista ou passageiro: colado no banco, sem andar/atirar.
+      // Camera continua orbitando (olhar livre) e a voz e por proximidade.
+      syncLocalPlayerToVehicleLocked(advanceAnim = true, dt = dt)
       jumpQueued = false
       return
     }
@@ -2046,7 +2150,7 @@ class GameSimulation(
     nitroActive = false
     val hornNow = hornQueued
     hornQueued = false
-    if (hornNow && player.vehicleId != null) {
+    if (hornNow && player.vehicleId != null && player.vehicleSeat == 0) {
       sfx.playCarHorn()
     }
 
@@ -2224,6 +2328,15 @@ class GameSimulation(
             netExecutor.execute { wsClient.sendHorn(hornPos) }
           }
         }
+      } else if (v.remoteDriverId != null) {
+        // Transform vem da rede (updateRemotePlayers). Se o motorista
+        // sumiu sem avisar, libera o carro para a fisica estacionada.
+        if (remotePlayers[v.remoteDriverId] == null) {
+          // Replica vazia e removida no step (fora deste loop indexado)
+          v = v.copy(remoteDriverId = null)
+        } else {
+          v = v.copy(hornTimer = max(0f, v.hornTimer - dt))
+        }
       } else if (v.isTraffic && v.routeWaypoints.isNotEmpty()) {
         // Autonomous Redland ring road traffic AI
         val targetWp = v.routeWaypoints[v.currentWaypointIdx]
@@ -2274,7 +2387,7 @@ class GameSimulation(
         val pSink = sinkDepthFor(v, px2, pz2, dt)
         val pZone = world.waterZones.firstOrNull { it.contains(px2, pz2) }
         val pSunkTimer = if (pSink > 1.05f) v.sunkTimer + dt else 0f
-        v = if (pSunkTimer > 25f) {
+        v = if (pSunkTimer > 25f && occupiedSeatsLocked(v.id).isEmpty()) {
           // Guincho: carro submerso volta para o ponto original depois de 25s
           showToast("${v.displayName} foi guinchado de volta para a rua.")
           v.copy(
@@ -2308,6 +2421,7 @@ class GameSimulation(
     for (i in npcs.indices) {
       val npc = npcs[i]
       if (npc.role == NpcRole.CLERK || npc.role == NpcRole.HOSTILE || npc.mood == NpcMood.RAGDOLL) continue
+      if (npc.vehicleId != null) continue
       val dist = npc.position.xzDistanceTo(origin)
       if (dist < radius) {
         val away = (npc.position - origin).normalized()
@@ -2325,6 +2439,42 @@ class GameSimulation(
   private fun updateNpcs(dt: Float) {
     for (i in npcs.indices) {
       var npc = npcs[i]
+      // Acompanhante sentada (2.6): acompanha o banco, nao anda, nao e
+      // atropelada nem alvo. Desce se o carro sumir/afundar, ou se o
+      // jogador foi embora a pe (motorista descer NAO ejeta na hora).
+      val npcVehicleId = npc.vehicleId
+      if (npcVehicleId != null) {
+        val v = vehicles.firstOrNull { it.id == npcVehicleId }
+        when {
+          v == null -> {
+            npcs[i] = npc.copy(
+              vehicleId = null, vehicleSeat = -1, velocity = Vec3.ZERO,
+              position = Vec3(
+                npc.position.x,
+                getGroundHeight(npc.position.x, npc.position.z),
+                npc.position.z,
+              ),
+            )
+          }
+          v.sinkDepth > 0.6f -> ejectNpcBesideCarLocked(i, v)
+          player.vehicleId != npcVehicleId && abs(v.speed) < 0.5f &&
+            player.position.xzDistanceTo(v.position) > 16f -> {
+            ejectNpcBesideCarLocked(i, v)
+            showToast("${npc.name} desceu do carro e voltou a passear.")
+          }
+          else -> {
+            npcs[i] = npc.copy(
+              position = VehicleSeats.seatWorldPosition(v, npc.vehicleSeat.coerceAtLeast(1)),
+              yawDeg = v.yawDeg,
+              velocity = Vec3.ZERO,
+              mood = NpcMood.CALM,
+              scareTimer = 0f,
+              animTime = npc.animTime + dt,
+            )
+          }
+        }
+        continue
+      }
       if (npc.role == NpcRole.CLERK) {
         // Clerks remain behind shop counters and face slightly toward player if nearby
         val distToPlayer = npc.position.xzDistanceTo(player.position)
@@ -2588,6 +2738,7 @@ class GameSimulation(
         if (j == index) continue
         val other = npcs[j]
         if (other.role != NpcRole.PEDESTRIAN || other.mood == NpcMood.RAGDOLL) continue
+        if (other.vehicleId != null) continue // dentro do carro, fora de alcance
         val d = npc.position.xzDistanceTo(other.position)
         if (d < bestDist) {
           bestDist = d
@@ -2789,12 +2940,20 @@ class GameSimulation(
       nextHealth = max(0f, nextHealth - 1.8f * dt)
       if (nextHealth <= 0f) {
         // Respawn in Redland Central Plaza with hospital fee
+        player.vehicleId?.let { vid ->
+          val idx = vehicles.indexOfFirst { it.id == vid }
+          if (idx >= 0 && player.vehicleSeat == 0) {
+            vehicles[idx] = vehicles[idx].copy(isOccupiedByPlayer = false, speed = 0f)
+            sfx.stopEngine()
+          }
+        }
         player = player.copy(
           position = Vec3(0f, 0f, 15.5f),
           velocity = Vec3.ZERO,
           health = 100f,
           hunger = 65f,
           vehicleId = null,
+          vehicleSeat = -1,
           benchId = null,
           cash = max(0, player.cash - 50),
         )
@@ -2806,7 +2965,7 @@ class GameSimulation(
   }
 
   private fun updateCamera(dt: Float) {
-    val isDriving = player.vehicleId != null
+    val isDriving = player.vehicleId != null // motorista ou passageiro
     val isSitting = player.benchId != null
     val focusHeight = when {
       isDriving -> 1.45f
@@ -2868,28 +3027,361 @@ class GameSimulation(
     smoothCamPos = lerpVec3(smoothCamPos, clampedPos, followSpeed)
   }
 
-  private fun enterVehicleLocked(vehicleId: String) {
+  // ================= PASSAGEIROS (2.6) =================
+  // Banco 0 = motorista, >=1 = passageiro. Ocupacao e derivada de:
+  // jogador local + jogadores remotos (estado da rede) + NPC acompanhante.
+  // Carro comprado so existe no aparelho do dono: na rede ele vai como
+  // "owned_x@playerId" e os outros criam uma replica local desse id.
+
+  private fun syncVehicleId(v: VehicleState): String =
+    if (v.ownedByPlayer && !v.id.contains('@')) "${v.id}@$localPlayerId" else v.id
+
+  private fun localVehicleIdForSync(syncId: String): String? {
+    if (vehicles.any { it.id == syncId }) return syncId
+    val suffix = "@$localPlayerId"
+    if (syncId.endsWith(suffix)) {
+      val base = syncId.removeSuffix(suffix)
+      if (vehicles.any { it.id == base }) return base
+    }
+    return null
+  }
+
+  /** Garante o carro do jogador remoto neste aparelho (replica se preciso). */
+  private fun ensureRemoteVehicleLocked(
+    syncId: String,
+    kind: VehicleKind?,
+    colorRgb: FloatArray,
+    pos: Vec3,
+    yawDeg: Float,
+  ): String {
+    localVehicleIdForSync(syncId)?.let { return it }
+    val k = kind ?: VehicleKind.CITY_SEDAN
+    vehicles.add(
+      VehicleState(
+        id = syncId,
+        displayName = when (k) {
+          VehicleKind.TAXI_SEDAN -> "Taxi (jogador)"
+          VehicleKind.POLICE -> "Viatura (jogador)"
+          VehicleKind.AMBULANCE -> "Ambulância (jogador)"
+          VehicleKind.FIRETRUCK -> "Bombeiros (jogador)"
+          VehicleKind.VAN, VehicleKind.DELIVERY -> "Van (jogador)"
+          VehicleKind.TRUCK -> "Caminhão (jogador)"
+          VehicleKind.SUV, VehicleKind.LUXURY_SUV -> "SUV (jogador)"
+          VehicleKind.RACE, VehicleKind.RACE_FUTURE -> "Corrida (jogador)"
+          VehicleKind.SPORT_COUPE, VehicleKind.HATCHBACK -> "Esportivo (jogador)"
+          else -> "Carro (jogador)"
+        },
+        kind = k,
+        colorRgb = colorRgb,
+        position = pos,
+        yawDeg = yawDeg,
+        homePosition = pos,
+        homeYawDeg = yawDeg,
+      )
+    )
+    return syncId
+  }
+
+  /** banco -> id de quem ocupa (local, remoto ou NPC) neste carro. */
+  private fun occupiedSeatsLocked(localVehicleId: String): Map<Int, String> {
+    val out = HashMap<Int, String>()
+    if (player.vehicleId == localVehicleId && player.vehicleSeat >= 0) {
+      out[player.vehicleSeat] = localPlayerId
+    }
+    for (rp in remotePlayers.values) {
+      val syncId = rp.vehicleId ?: continue
+      if (rp.vehicleSeat >= 0 && localVehicleIdForSync(syncId) == localVehicleId) {
+        out.putIfAbsent(rp.vehicleSeat, rp.id)
+      }
+    }
+    for (npc in npcs) {
+      if (npc.vehicleId == localVehicleId && npc.vehicleSeat >= 0) {
+        out.putIfAbsent(npc.vehicleSeat, npc.id)
+      }
+    }
+    return out
+  }
+
+  private fun freePassengerSeatLocked(v: VehicleState, occupied: Map<Int, String>): Int? =
+    (1 until VehicleSeats.seatCount(v.kind)).firstOrNull { it !in occupied }
+
+  private fun passengerCountLocked(localVehicleId: String): Int =
+    occupiedSeatsLocked(localVehicleId).keys.count { it >= 1 }
+
+  /** Replica de carro comprado some quando ninguem mais esta nela. */
+  private fun cleanupReplicaLocked(v: VehicleState, exceptRemoteId: String? = null) {
+    if (!v.id.contains('@') || v.remoteDriverId != null) return
+    if (player.vehicleId == v.id) return
+    if (npcs.any { it.vehicleId == v.id }) return
+    if (remotePlayers.values.any {
+        it.id != exceptRemoteId && it.vehicleId == v.id && it.vehicleSeat >= 0
+      }
+    ) return
+    vehicles.removeAll { it.id == v.id }
+  }
+
+  private fun releaseRemoteDriverLocked(playerId: String) {
+    for (i in vehicles.indices) {
+      val v = vehicles[i]
+      if (v.remoteDriverId == playerId) {
+        // Motorista saiu/desconectou: passageiros NAO sao ejetados.
+        val freed = v.copy(remoteDriverId = null)
+        vehicles[i] = freed
+        cleanupReplicaLocked(freed, exceptRemoteId = playerId)
+      }
+    }
+  }
+
+  private fun releaseAllRemoteDriversLocked() {
+    for (i in vehicles.indices) {
+      if (vehicles[i].remoteDriverId != null) {
+        vehicles[i] = vehicles[i].copy(remoteDriverId = null)
+      }
+    }
+    vehicles.filter { it.id.contains('@') }.forEach { cleanupReplicaLocked(it) }
+  }
+
+  /** Posicao segura ao lado da porta deste banco (calcada, fora de parede). */
+  private fun exitPositionBesideCar(v: VehicleState, seat: Int): Vec3 {
+    val side = VehicleSeats.seatSide(v.kind, seat)
+    val seatZ = VehicleSeats.seatOffset(v.kind, seat).z
+    val rad = v.yawDeg * (PI.toFloat() / 180f)
+    val cosY = cos(rad)
+    val sinY = sin(rad)
+    var exitX = clamp(v.position.x + side * 2.1f * cosY + seatZ * sinY, -WORLD_BOUND, WORLD_BOUND)
+    var exitZ = clamp(v.position.z - side * 2.1f * sinY + seatZ * cosY, -WORLD_BOUND, WORLD_BOUND)
+    val groundY = getGroundHeight(exitX, exitZ)
+    for (box in world.solidColliders) {
+      val resolved = box.resolveCircleXZ(exitX, exitZ, 0.44f, groundY, groundY + 1.75f)
+      if (resolved != null) {
+        exitX = resolved.x
+        exitZ = resolved.y
+      }
+    }
+    val zone = world.waterZones.firstOrNull { it.contains(exitX, exitZ) }
+    return Vec3(
+      exitX,
+      if (zone != null) zone.surfaceY - 0.30f else getGroundHeight(exitX, exitZ),
+      exitZ,
+    )
+  }
+
+  /** Perdeu o banco (conflito): muda p/ outro banco livre ou desce. */
+  private fun moveLocalToFreeSeatOrExitLocked(v: VehicleState, reason: String) {
+    val occupied = occupiedSeatsLocked(v.id).filterValues { it != localPlayerId }
+    val free = freePassengerSeatLocked(v, occupied)
+    if (free != null) {
+      if (player.vehicleSeat == 0) {
+        val idx = vehicles.indexOfFirst { it.id == v.id }
+        if (idx >= 0) vehicles[idx] = vehicles[idx].copy(isOccupiedByPlayer = false)
+        sfx.stopEngine()
+        nitroActive = false
+      }
+      player = player.copy(
+        vehicleSeat = free,
+        posture = PlayerPosture.PASSENGER,
+        position = VehicleSeats.seatWorldPosition(v, free),
+        yawDeg = v.yawDeg,
+      )
+      showToast("$reason Você mudou para o ${VehicleSeats.seatLabel(v.kind, free)}.")
+    } else {
+      exitVehicleLocked()
+      showToast("$reason Carro lotado, você desceu.")
+    }
+    stateSendAccum = 1f
+  }
+
+  /**
+   * Dois jogadores no mesmo banco: vence o menor id (deterministico nos
+   * dois aparelhos, mesmo sem arbitragem do servidor). NPC acompanhante
+   * sempre cede o banco para jogador remoto.
+   */
+  private fun resolveSeatConflictsLocked() {
+    val localVehicleId = player.vehicleId
+    if (localVehicleId != null && player.vehicleSeat >= 0) {
+      val rivals = remotePlayers.values.filter { rp ->
+        rp.vehicleSeat == player.vehicleSeat &&
+          rp.vehicleId?.let { localVehicleIdForSync(it) } == localVehicleId
+      }
+      if (rivals.any { it.id < localPlayerId }) {
+        val v = vehicles.firstOrNull { it.id == localVehicleId }
+        if (v != null) moveLocalToFreeSeatOrExitLocked(v, "Outro jogador pegou esse banco!")
+      }
+    }
+    for (i in npcs.indices) {
+      val npc = npcs[i]
+      val vid = npc.vehicleId ?: continue
+      if (npc.vehicleSeat < 0) continue
+      val rivalRemote = remotePlayers.values.any { rp ->
+        rp.vehicleSeat == npc.vehicleSeat &&
+          rp.vehicleId?.let { localVehicleIdForSync(it) } == vid
+      }
+      val rivalLocal = player.vehicleId == vid && player.vehicleSeat == npc.vehicleSeat
+      if (!rivalRemote && !rivalLocal) continue
+      val v = vehicles.firstOrNull { it.id == vid } ?: continue
+      val occupied = occupiedSeatsLocked(vid).filterValues { it != npc.id }
+      val free = freePassengerSeatLocked(v, occupied)
+      if (free != null) {
+        npcs[i] = npc.copy(
+          vehicleSeat = free,
+          position = VehicleSeats.seatWorldPosition(v, free),
+          yawDeg = v.yawDeg,
+        )
+        showToast("${npc.name} trocou para o ${VehicleSeats.seatLabel(v.kind, free)}.")
+      } else {
+        ejectNpcBesideCarLocked(i, v)
+        showToast("${npc.name} desceu: carro lotado.")
+      }
+    }
+  }
+
+  private fun ejectNpcBesideCarLocked(index: Int, v: VehicleState) {
+    val npc = npcs[index]
+    npcs[index] = npc.copy(
+      vehicleId = null,
+      vehicleSeat = -1,
+      position = exitPositionBesideCar(v, npc.vehicleSeat.coerceAtLeast(1)),
+      velocity = Vec3.ZERO,
+      mood = NpcMood.CALM,
+      scareTimer = 0f,
+    )
+  }
+
+  /**
+   * Acompanhante: a Crisalida calma mais perto (<=10m do carro) entra no
+   * primeiro banco de passageiro livre quando o jogador assume o volante.
+   * Retorna o nome dela (para o toast) ou null.
+   */
+  private fun inviteCompanionLocked(v: VehicleState): String? {
+    if (npcs.any { it.vehicleId == v.id }) return null
+    val seat = freePassengerSeatLocked(v, occupiedSeatsLocked(v.id)) ?: return null
+    var bestIdx = -1
+    var bestDist = 10f
+    for (i in npcs.indices) {
+      val npc = npcs[i]
+      if (!npc.id.startsWith("npc_crisalida")) continue
+      if (npc.role != NpcRole.PEDESTRIAN || npc.mood != NpcMood.CALM) continue
+      if (npc.vehicleId != null) continue
+      val d = npc.position.xzDistanceTo(v.position)
+      if (d < bestDist) {
+        bestDist = d
+        bestIdx = i
+      }
+    }
+    if (bestIdx < 0) return null
+    val npc = npcs[bestIdx]
+    npcs[bestIdx] = npc.copy(
+      vehicleId = v.id,
+      vehicleSeat = seat,
+      position = VehicleSeats.seatWorldPosition(v, seat),
+      velocity = Vec3.ZERO,
+      yawDeg = v.yawDeg,
+    )
+    return npc.name
+  }
+
+  /** Mantem o jogador colado no carro/banco (motorista ou passageiro). */
+  private fun syncLocalPlayerToVehicleLocked(advanceAnim: Boolean, dt: Float = 0f) {
+    val vid = player.vehicleId ?: return
+    val v = vehicles.firstOrNull { it.id == vid }
+    if (v == null) {
+      player = player.copy(
+        vehicleId = null, vehicleSeat = -1, posture = PlayerPosture.IDLE,
+      )
+      return
+    }
+    val anim = if (advanceAnim) player.animTime + dt else player.animTime
+    player = if (player.vehicleSeat <= 0) {
+      player.copy(
+        position = v.position, yawDeg = v.yawDeg,
+        posture = PlayerPosture.DRIVING, animTime = anim,
+      )
+    } else {
+      player.copy(
+        position = VehicleSeats.seatWorldPosition(v, player.vehicleSeat),
+        yawDeg = v.yawDeg, posture = PlayerPosture.PASSENGER, animTime = anim,
+      )
+    }
+  }
+
+  private fun enterVehicleLocked(vehicleId: String, seatWanted: Int = 0) {
     val idx = vehicles.indexOfFirst { it.id == vehicleId }
     if (idx < 0) return
+    val v = vehicles[idx]
+    if (abs(v.speed) > 5f) {
+      showToast("O ${v.displayName} está em movimento! Espere ele parar.")
+      return
+    }
+    val occupied = occupiedSeatsLocked(v.id)
+    val seatCount = VehicleSeats.seatCount(v.kind)
+    val seat = when {
+      seatWanted in 0 until seatCount && seatWanted !in occupied -> seatWanted
+      seatWanted == 0 -> freePassengerSeatLocked(v, occupied)
+      else -> freePassengerSeatLocked(v, occupied)
+        ?: if (0 !in occupied) 0 else null
+    }
+    if (seat == null) {
+      showToast("O ${v.displayName} está lotado ($seatCount bancos ocupados)!")
+      return
+    }
     sprintHeld = false
-    val v = vehicles[idx].copy(isOccupiedByPlayer = true, isTraffic = false)
-    vehicles[idx] = v
-    player = player.copy(
-      vehicleId = v.id,
-      benchId = null,
-      isCrouching = false,
-      isProne = false,
-      isSprinting = false,
-      posture = PlayerPosture.DRIVING,
-    )
-    showToast(
-      when {
-        v.fuel <= 0f -> "Entrou em ${v.displayName} — tanque vazio! Abasteça num posto."
-        v.fuel < 15f -> "Entrou em ${v.displayName} — combustível na reserva!"
-        isSportsKind(v.kind) -> "Entrou em ${v.displayName}. Segure NITRO para turbinar!"
-        else -> "Entrou em ${v.displayName}"
+    stateSendAccum = 1f
+    if (seat == 0) {
+      vehicles[idx] = v.copy(isOccupiedByPlayer = true, isTraffic = false, remoteDriverId = null)
+      player = player.copy(
+        vehicleId = v.id,
+        vehicleSeat = 0,
+        benchId = null,
+        isCrouching = false,
+        isProne = false,
+        isSprinting = false,
+        posture = PlayerPosture.DRIVING,
+        position = v.position,
+        yawDeg = v.yawDeg,
+      )
+      val companion = inviteCompanionLocked(vehicles[idx])
+      val companionNote = if (companion != null) {
+        " $companion entrou junto no banco de passageiro!"
+      } else {
+        ""
       }
-    )
+      showToast(
+        when {
+          v.fuel <= 0f -> "Entrou em ${v.displayName} — tanque vazio! Abasteça num posto.$companionNote"
+          v.fuel < 15f -> "Entrou em ${v.displayName} — combustível na reserva!$companionNote"
+          isSportsKind(v.kind) -> "Entrou em ${v.displayName}. Segure NITRO para turbinar!$companionNote"
+          else -> "Entrou em ${v.displayName}$companionNote"
+        }
+      )
+    } else {
+      // Passageiro: NAO liga isOccupiedByPlayer (quem dirige e outro:
+      // jogador remoto, transito, ou ninguem ainda). Gas/freio/volante
+      // do HUD sao ignorados pela simulacao neste banco.
+      player = player.copy(
+        vehicleId = v.id,
+        vehicleSeat = seat,
+        benchId = null,
+        isCrouching = false,
+        isProne = false,
+        isSprinting = false,
+        posture = PlayerPosture.PASSENGER,
+        position = VehicleSeats.seatWorldPosition(v, seat),
+        yawDeg = v.yawDeg,
+      )
+      showToast(
+        when {
+          v.remoteDriverId != null ->
+            "Você é passageiro do ${v.displayName} (${VehicleSeats.seatLabel(v.kind, seat)}). " +
+              "Aproveite a carona — SAIR desce do seu lado."
+          v.isTraffic ->
+            "Você pegou carona no ${v.displayName} (${VehicleSeats.seatLabel(v.kind, seat)})! " +
+              "SAIR desce do seu lado."
+          else ->
+            "Você sentou de passageiro no ${v.displayName} (${VehicleSeats.seatLabel(v.kind, seat)}). " +
+              "Para dirigir, desça e entre pelo lado esquerdo."
+        }
+      )
+    }
   }
 
   private fun sitOnBenchLocked(benchId: String) {
@@ -2957,26 +3449,42 @@ class GameSimulation(
   }
 
   private fun exitVehicleLocked() {
-    sfx.stopEngine()
     sprintHeld = false
-    nitroActive = false
     val activeId = player.vehicleId ?: return
+    val seat = player.vehicleSeat
     val idx = vehicles.indexOfFirst { it.id == activeId }
+    stateSendAccum = 1f
     if (idx >= 0) {
       val v = vehicles[idx]
-      vehicles[idx] = v.copy(isOccupiedByPlayer = false)
-      val rad = v.yawDeg * (PI.toFloat() / 180f)
-      // Step out on driver's left side
-      val exitX = clamp(v.position.x - cos(rad) * 2.1f, -WORLD_BOUND, WORLD_BOUND)
-      val exitZ = clamp(v.position.z + sin(rad) * 2.1f, -WORLD_BOUND, WORLD_BOUND)
+      val wasDriver = seat <= 0
+      if (wasDriver) {
+        sfx.stopEngine()
+        nitroActive = false
+        vehicles[idx] = v.copy(isOccupiedByPlayer = false)
+      }
+      // Desce pelo lado da propria porta (motorista esquerda,
+      // passageiro direita), na altura do banco ocupado.
       player = player.copy(
-        position = Vec3(exitX, getGroundHeight(exitX, exitZ), exitZ),
+        position = exitPositionBesideCar(v, seat.coerceAtLeast(0)),
         velocity = Vec3.ZERO,
         vehicleId = null,
+        vehicleSeat = -1,
         posture = PlayerPosture.IDLE,
       )
+      val remaining = passengerCountLocked(activeId)
+      showToast(
+        when {
+          wasDriver && remaining > 0 ->
+            "Você desceu. $remaining passageiro(s) continua(m) no carro."
+          wasDriver -> "Você desceu do ${v.displayName}."
+          else -> "Você desceu do ${v.displayName}."
+        }
+      )
+      cleanupReplicaLocked(vehicles[idx])
     } else {
-      player = player.copy(vehicleId = null, posture = PlayerPosture.IDLE)
+      player = player.copy(
+        vehicleId = null, vehicleSeat = -1, posture = PlayerPosture.IDLE,
+      )
     }
   }
 
@@ -3008,11 +3516,15 @@ class GameSimulation(
       }
     }
 
-    // Check proximity to nearest vehicle door (within 3.5m)
+    // Carro mais perto (3.5m, parado/devagar): o LADO decide o banco.
+    // Esquerda = motorista (se livre), direita = passageiro. Banco
+    // ocupado cai para o proximo livre; lotado ainda mostra ENTRAR
+    // (o toast explica).
     var nearestVehicle: VehicleState? = null
     var bestDist = 3.5f
     for (v in vehicles) {
       if (v.sinkDepth > 0.6f) continue // submerso: nao da para entrar
+      if (abs(v.speed) > 4f) continue // em movimento: sem embarque
       val d = player.position.xzDistanceTo(v.position)
       if (d < bestDist) {
         bestDist = d
@@ -3020,7 +3532,24 @@ class GameSimulation(
       }
     }
     if (nearestVehicle != null) {
-      return ContextualAction.EnterVehicle(nearestVehicle.id, nearestVehicle.displayName)
+      val v = nearestVehicle
+      val occupied = occupiedSeatsLocked(v.id)
+      val rad = v.yawDeg * (PI.toFloat() / 180f)
+      val dx = player.position.x - v.position.x
+      val dz = player.position.z - v.position.z
+      val localX = dx * cos(rad) - dz * sin(rad)
+      val freePassenger = freePassengerSeatLocked(v, occupied)
+      val seat = when {
+        localX > 0.15f -> freePassenger ?: if (0 !in occupied) 0 else -1
+        0 !in occupied -> 0
+        else -> freePassenger ?: -1
+      }
+      val name = if (seat >= 1) {
+        "${v.displayName} • passageiro"
+      } else {
+        v.displayName
+      }
+      return ContextualAction.EnterVehicle(v.id, name, seat)
     }
 
     // Check proximity to nearest park bench (within 2.6m)
@@ -3129,6 +3658,12 @@ class GameSimulation(
       markers += MinimapMarker(center.x, center.z, MarkerKind.CITY)
     }
     for (shop in world.shops) {
+      // 2.6: predios entraveis genericos so marcam perto (sem poluir o mapa)
+      if (shop.id.startsWith("shop_predio_")) {
+        val dx = shop.doorPosition.x - player.position.x
+        val dz = shop.doorPosition.z - player.position.z
+        if (dx * dx + dz * dz > 70f * 70f) continue
+      }
       val kind = when (shop.category) {
         ShopCategory.CARS -> MarkerKind.DEALERSHIP
         ShopCategory.HOUSES -> MarkerKind.HOUSE
@@ -3141,7 +3676,7 @@ class GameSimulation(
       markers += MinimapMarker(house.door.x, house.door.z, kind)
     }
     for (v in vehicles) {
-      if (!v.isOccupiedByPlayer) {
+      if (player.vehicleId != v.id) {
         markers += MinimapMarker(v.position.x, v.position.z, MarkerKind.VEHICLE)
       }
     }
@@ -3164,7 +3699,15 @@ class GameSimulation(
       isCrouching = player.isCrouching,
       isProne = player.isProne,
       isInVehicle = activeVehicle != null,
-      vehicleName = activeVehicle?.displayName ?: "",
+      isPassenger = activeVehicle != null && player.vehicleSeat >= 1,
+      vehicleSeat = if (activeVehicle != null) player.vehicleSeat else -1,
+      vehicleSeatCount = activeVehicle?.let { VehicleSeats.seatCount(it.kind) } ?: 0,
+      vehiclePassengerCount = activeVehicle?.let { passengerCountLocked(it.id) } ?: 0,
+      vehicleName = if (activeVehicle != null && player.vehicleSeat >= 1) {
+        "${activeVehicle.displayName} • passageiro"
+      } else {
+        activeVehicle?.displayName ?: ""
+      },
       vehicleSpeedKmh = activeVehicle?.let { (abs(it.speed) * 3.6f).toInt() } ?: 0,
       contextualAction = computeContextualAction(),
       currentAreaName = detectCurrentArea(),
@@ -3205,7 +3748,8 @@ class GameSimulation(
       vehicleFuel = activeVehicle?.fuel ?: 100f,
       vehicleNitro = activeVehicle?.nitro ?: 100f,
       vehicleDamage = activeVehicle?.damage ?: 0f,
-      isSportsCar = activeVehicle?.let { isSportsKind(it.kind) } ?: false,
+      isSportsCar = player.vehicleSeat == 0 &&
+        (activeVehicle?.let { isSportsKind(it.kind) } ?: false),
       voiceMicOn = voiceManager.uiState().micOn,
       voiceNearbyCount = voiceManager.uiState().nearbyCount,
       voiceConnectedCount = voiceManager.uiState().connectedCount,

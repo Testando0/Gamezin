@@ -49,7 +49,6 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Hotel
-import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.MyLocation
@@ -251,119 +250,35 @@ fun HudOverlay(
         }
       }
       .windowInsetsPadding(WindowInsets.safeDrawing)
-      .padding(horizontal = 14.dp, vertical = 10.dp)
+      .padding(horizontal = 12.dp, vertical = 8.dp)
   ) {
-    // TOP ROW: Player Status Card (Left) + Minimap & System Buttons (Right)
+    // TOP BAR (2.6): card do jogador | chips no espaco flexivel do meio |
+    // minimapa + grade 2x2 de sistema + botao MIC fixo no canto superior
+    // direito, com espaco reservado (56dp). Nada se sobrepoe por construcao:
+    // os chips vivem so no peso que sobra e truncam com reticencias.
     Row(
       modifier = Modifier
         .fillMaxWidth()
         .align(Alignment.TopCenter),
-      horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.Top,
     ) {
       PlayerStatusCard(hud = hud, onOpenUsername = onOpenUsername)
 
-      // Center-top toast zone (temporary feedback only)
-      Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.padding(top = 2.dp),
-      ) {
-        AnimatedVisibility(
-          visible = hud.elevatorLabel != null || hud.isSwimming,
-          enter = fadeIn(),
-          exit = fadeOut(),
-        ) {
-          Surface(
-            color = Color(0xE6101A26),
-            shape = RoundedCornerShape(10.dp),
-            modifier = Modifier
-              .padding(top = 4.dp)
-              .border(1.dp, RedgovGold.copy(alpha = 0.75f), RoundedCornerShape(10.dp)),
-          ) {
-            Text(
-              text = hud.elevatorLabel ?: "Nadando • vá até a margem para sair",
-              color = RedgovGold,
-              fontSize = 12.sp,
-              fontWeight = FontWeight.Bold,
-              modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-            )
-          }
-        }
-        AnimatedVisibility(
-          visible = hud.multiplayerStatus == MultiplayerStatus.CONNECTED,
-          enter = fadeIn(),
-          exit = fadeOut(),
-        ) {
-          Surface(
-            color = Color(0xE6101A26),
-            shape = RoundedCornerShape(10.dp),
-            modifier = Modifier
-              .padding(top = 4.dp)
-              .border(
-                1.dp,
-                (if (hud.voiceMicOn) RedgovEmerald else RedgovCyan).copy(alpha = 0.75f),
-                RoundedCornerShape(10.dp),
-              ),
-          ) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-            ) {
-              Icon(
-                imageVector = if (hud.voiceMicOn) Icons.Filled.Mic else Icons.Filled.MicOff,
-                contentDescription = null,
-                tint = if (hud.voiceMicOn) RedgovEmerald else Color(0xFFFF8A92),
-                modifier = Modifier.size(14.dp),
-              )
-              Spacer(modifier = Modifier.width(6.dp))
-              Text(
-                text = when {
-                  hud.voiceUnavailable -> "Voz indisponivel neste aparelho"
-                  hud.voiceNearbyCount > 0 ->
-                    "Voz: ouvindo ${hud.voiceNearbyCount} perto" +
-                      if (hud.voiceMicOn) " • mic ligado" else " • mic desligado"
-                  else -> "Voz por proximidade: ninguem perto" +
-                    if (hud.voiceMicOn) " • mic ligado" else ""
-                },
-                color = Color.White,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-              )
-            }
-          }
-        }
-        AnimatedVisibility(
-          visible = hud.toastMessage != null,
-          enter = fadeIn(),
-          exit = fadeOut(),
-        ) {
-          Surface(
-            color = Color(0xE6221325),
-            shape = RoundedCornerShape(10.dp),
-            modifier = Modifier
-              .padding(top = 4.dp)
-              .border(1.dp, RedgovPink.copy(alpha = 0.7f), RoundedCornerShape(10.dp)),
-          ) {
-            Text(
-              text = hud.toastMessage.orEmpty(),
-              color = Color.White,
-              fontSize = 12.sp,
-              fontWeight = FontWeight.Medium,
-              modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-            )
-          }
-        }
-      }
+      TopChipsColumn(
+        hud = hud,
+        modifier = Modifier
+          .weight(1f)
+          .padding(horizontal = 8.dp),
+      )
 
-      // Top-Right: Circular Minimap + 2x2 Quick System Icons
       Row(
         verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         CircularMinimap(hud = hud)
 
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             HudSystemIconButton(
               icon = Icons.Filled.Groups,
               contentDescription = "Multiplayer Online",
@@ -378,20 +293,8 @@ fun HudOverlay(
               tint = if (hud.chatMessages.isNotEmpty()) RedgovCyan else Color.White,
               onClick = onOpenChat,
             )
-            HudSystemIconButton(
-              icon = if (hud.voiceMicOn) Icons.Filled.Mic else Icons.Filled.MicOff,
-              contentDescription = if (hud.voiceMicOn) "Desligar microfone" else "Ligar microfone (voz por proximidade)",
-              testTag = "voice_mic_button",
-              tint = when {
-                hud.voiceUnavailable -> Color(0xFF8A8F98)
-                hud.voiceMicOn -> RedgovEmerald
-                else -> Color(0xFFFF8A92)
-              },
-              onClick = onToggleVoiceMic,
-            )
           }
-
-          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             HudSystemIconButton(
               icon = Icons.Filled.Tune,
               contentDescription = "Configurações Gráficas",
@@ -406,6 +309,9 @@ fun HudOverlay(
             )
           }
         }
+
+        // MIC: sempre visivel, ultimo da barra (canto), alvo de 56dp.
+        VoiceMicButton(hud = hud, onToggleVoiceMic = onToggleVoiceMic)
       }
     }
 
@@ -455,21 +361,21 @@ private fun PlayerStatusCard(
     color = HudSurfaceDark,
     shape = RoundedCornerShape(14.dp),
     modifier = Modifier
-      .widthIn(min = 225.dp, max = 268.dp)
+      .widthIn(min = 196.dp, max = 220.dp)
       .clip(RoundedCornerShape(14.dp))
       .border(1.dp, HudBorder, RoundedCornerShape(14.dp))
       .clickable(onClick = onOpenUsername)
       .testTag("edit_username_button"),
   ) {
     Row(
-      modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+      modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       // Stylized Character Avatar Badge
       Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-          .size(42.dp)
+          .size(36.dp)
           .clip(RoundedCornerShape(10.dp))
           .background(
             Brush.linearGradient(listOf(Color(0xFF28344E), Color(0xFF1A2234)))
@@ -480,11 +386,11 @@ private fun PlayerStatusCard(
           imageVector = Icons.Filled.Person,
           contentDescription = "Alterar Username",
           tint = Color(0xFFF3C6A5),
-          modifier = Modifier.size(26.dp),
+          modifier = Modifier.size(22.dp),
         )
       }
 
-      Spacer(modifier = Modifier.width(10.dp))
+      Spacer(modifier = Modifier.width(8.dp))
 
       Column(modifier = Modifier.weight(1f)) {
         Row(
@@ -540,7 +446,7 @@ private fun PlayerStatusCard(
             trackColor = Color(0x33FFFFFF),
             modifier = Modifier
               .weight(1f)
-              .height(6.dp)
+              .height(5.dp)
               .clip(RoundedCornerShape(3.dp)),
           )
         }
@@ -563,7 +469,7 @@ private fun PlayerStatusCard(
             trackColor = Color(0x33FFFFFF),
             modifier = Modifier
               .weight(1f)
-              .height(6.dp)
+              .height(5.dp)
               .clip(RoundedCornerShape(3.dp)),
           )
           Spacer(modifier = Modifier.width(5.dp))
@@ -631,7 +537,7 @@ private fun CircularMinimap(hud: HudSnapshot) {
   Box(
     contentAlignment = Alignment.Center,
     modifier = Modifier
-      .size(106.dp)
+      .size(88.dp)
       .clip(CircleShape)
       .background(Color(0xD815202B))
       .border(2.dp, Color(0x77FFFFFF), CircleShape),
@@ -782,18 +688,340 @@ private fun HudSystemIconButton(
   IconButton(
     onClick = onClick,
     modifier = Modifier
-      .size(48.dp)
-      .clip(RoundedCornerShape(12.dp))
+      .size(44.dp)
+      .clip(RoundedCornerShape(11.dp))
       .background(HudSurfaceDark)
-      .border(1.dp, HudBorder, RoundedCornerShape(12.dp))
+      .border(1.dp, HudBorder, RoundedCornerShape(11.dp))
       .testTag(testTag),
   ) {
     Icon(
       imageVector = icon,
       contentDescription = contentDescription,
       tint = tint,
-      modifier = Modifier.size(22.dp),
+      modifier = Modifier.size(20.dp),
     )
+  }
+}
+
+/** Chip pequeno e semitransparente da barra superior (largura maxima fixa). */
+@Composable
+private fun HudChip(
+  borderColor: Color,
+  modifier: Modifier = Modifier,
+  content: @Composable () -> Unit,
+) {
+  Surface(
+    color = Color(0xB30D1119),
+    shape = RoundedCornerShape(999.dp),
+    modifier = modifier
+      .widthIn(max = 272.dp)
+      .border(1.dp, borderColor, RoundedCornerShape(999.dp)),
+  ) {
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+    ) {
+      content()
+    }
+  }
+}
+
+/**
+ * Pilha de chips do topo-centro (2.6): area, elevador, natacao, voz e toast,
+ * um embaixo do outro, sem sobrepor card/minimapa/mic. Chips ausentes ocupam
+ * 0dp (o padding vai dentro do AnimatedVisibility).
+ */
+@Composable
+private fun TopChipsColumn(hud: HudSnapshot, modifier: Modifier = Modifier) {
+  Column(
+    horizontalAlignment = Alignment.CenterHorizontally,
+    modifier = modifier,
+  ) {
+    // Area atual: chip permanente bem pequeno.
+    HudChip(borderColor = HudBorder) {
+      Icon(
+        imageVector = Icons.Filled.MyLocation,
+        contentDescription = null,
+        tint = RedgovCyan,
+        modifier = Modifier.size(12.dp),
+      )
+      Spacer(modifier = Modifier.width(4.dp))
+      Text(
+        text = hud.currentAreaName,
+        color = HudTextSecondary,
+        fontSize = 10.sp,
+        fontWeight = FontWeight.Bold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+    }
+
+    AnimatedVisibility(
+      visible = hud.elevatorLabel != null,
+      enter = fadeIn(),
+      exit = fadeOut(),
+    ) {
+      HudChip(
+        borderColor = RedgovGold.copy(alpha = 0.75f),
+        modifier = Modifier.padding(top = 4.dp),
+      ) {
+        Text(
+          text = hud.elevatorLabel.orEmpty(),
+          color = RedgovGold,
+          fontSize = 11.sp,
+          fontWeight = FontWeight.Bold,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+    }
+
+    AnimatedVisibility(
+      visible = hud.isSwimming,
+      enter = fadeIn(),
+      exit = fadeOut(),
+    ) {
+      HudChip(
+        borderColor = RedgovCyan.copy(alpha = 0.75f),
+        modifier = Modifier.padding(top = 4.dp),
+      ) {
+        Text(
+          text = "Nadando • vá até a margem para sair",
+          color = RedgovCyan,
+          fontSize = 11.sp,
+          fontWeight = FontWeight.Bold,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+    }
+
+    AnimatedVisibility(
+      visible = hud.multiplayerStatus == MultiplayerStatus.CONNECTED,
+      enter = fadeIn(),
+      exit = fadeOut(),
+    ) {
+      HudChip(
+        borderColor = (if (hud.voiceMicOn) RedgovEmerald else RedgovCyan).copy(alpha = 0.75f),
+        modifier = Modifier.padding(top = 4.dp),
+      ) {
+        Icon(
+          imageVector = if (hud.voiceMicOn) Icons.Filled.Mic else Icons.Filled.MicOff,
+          contentDescription = null,
+          tint = if (hud.voiceMicOn) RedgovEmerald else Color(0xFFFF8A92),
+          modifier = Modifier.size(13.dp),
+        )
+        Spacer(modifier = Modifier.width(5.dp))
+        Text(
+          text = when {
+            hud.voiceUnavailable -> "Voz indisponível neste aparelho"
+            hud.voiceNearbyCount > 0 ->
+              "Voz: ${hud.voiceNearbyCount} perto • mic " +
+                if (hud.voiceMicOn) "ligado" else "desligado"
+            else -> "Voz: ninguém perto" +
+              if (hud.voiceMicOn) " • mic ligado" else ""
+          },
+          color = Color.White,
+          fontSize = 11.sp,
+          fontWeight = FontWeight.Bold,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+    }
+
+    AnimatedVisibility(
+      visible = hud.toastMessage != null,
+      enter = fadeIn(),
+      exit = fadeOut(),
+    ) {
+      Surface(
+        color = Color(0xD6221325),
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier
+          .padding(top = 4.dp)
+          .widthIn(max = 272.dp)
+          .border(1.dp, RedgovPink.copy(alpha = 0.7f), RoundedCornerShape(10.dp)),
+      ) {
+        Text(
+          text = hud.toastMessage.orEmpty(),
+          color = Color.White,
+          fontSize = 12.sp,
+          fontWeight = FontWeight.Medium,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+        )
+      }
+    }
+  }
+}
+
+/**
+ * Botao de microfone (2.6): fixo no canto superior direito da barra, 56dp
+ * (>= 48dp), com espaco reservado no layout — chips/minimapa nunca o cobrem.
+ * Estado bem claro: verde + Mic + ponto verde = ligado; vermelho + MicOff +
+ * ponto vermelho = desligado; cinza = voz indisponivel no aparelho.
+ */
+@Composable
+private fun VoiceMicButton(hud: HudSnapshot, onToggleVoiceMic: () -> Unit) {
+  val accent = when {
+    hud.voiceUnavailable -> Color(0xFF8A8F98)
+    hud.voiceMicOn -> RedgovEmerald
+    else -> Color(0xFFFF8A92)
+  }
+  val bg = when {
+    hud.voiceUnavailable -> Color(0xB31A1F2A)
+    hud.voiceMicOn -> RedgovEmerald.copy(alpha = 0.32f)
+    else -> RedgovCrimson.copy(alpha = 0.32f)
+  }
+  Box(
+    contentAlignment = Alignment.Center,
+    modifier = Modifier
+      .size(56.dp)
+      .clip(RoundedCornerShape(16.dp))
+      .background(bg)
+      .border(2.dp, accent, RoundedCornerShape(16.dp))
+      .clickable(onClick = onToggleVoiceMic)
+      .testTag("voice_mic_button"),
+  ) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+      Icon(
+        imageVector = if (hud.voiceMicOn) Icons.Filled.Mic else Icons.Filled.MicOff,
+        contentDescription = if (hud.voiceMicOn) {
+          "Desligar microfone"
+        } else {
+          "Ligar microfone (voz por proximidade)"
+        },
+        tint = accent,
+        modifier = Modifier.size(24.dp),
+      )
+      Text(
+        text = "MIC",
+        color = accent,
+        fontSize = 8.sp,
+        fontWeight = FontWeight.ExtraBold,
+        maxLines = 1,
+      )
+    }
+    // Ponto de estado no canto do botao.
+    Box(
+      modifier = Modifier
+        .align(Alignment.TopEnd)
+        .padding(5.dp)
+        .size(10.dp)
+        .clip(CircleShape)
+        .background(accent)
+        .border(1.5.dp, Color.White, CircleShape),
+    )
+  }
+}
+
+/** Mini barra rotulada do velocimetro (tanque/nitro/avaria). */
+@Composable
+private fun VehicleMiniBar(
+  label: String,
+  fraction: Float,
+  color: Color,
+  valueText: String,
+) {
+  Row(verticalAlignment = Alignment.CenterVertically) {
+    Text(
+      text = label,
+      color = HudTextSecondary,
+      fontSize = 8.sp,
+      fontWeight = FontWeight.ExtraBold,
+      maxLines = 1,
+      modifier = Modifier.width(36.dp),
+    )
+    LinearProgressIndicator(
+      progress = { fraction.coerceIn(0f, 1f) },
+      color = color,
+      trackColor = Color(0x33FFFFFF),
+      modifier = Modifier
+        .weight(1f)
+        .height(4.dp)
+        .clip(RoundedCornerShape(2.dp)),
+    )
+    Spacer(modifier = Modifier.width(5.dp))
+    Text(
+      text = valueText,
+      color = color,
+      fontSize = 9.sp,
+      fontWeight = FontWeight.Bold,
+      maxLines = 1,
+      modifier = Modifier.width(28.dp),
+    )
+  }
+}
+
+/**
+ * Velocimetro compacto (2.6): 130dp de largura, semitransparente, ancorado no
+ * canto inferior direito ACIMA dos botoes de direcao — nunca no centro da
+ * tela. km/h grande + mini barras de tanque, nitro (esportivo) e avaria.
+ */
+@Composable
+private fun VehicleSpeedometer(hud: HudSnapshot, modifier: Modifier = Modifier) {
+  Surface(
+    color = Color(0xB30D1119),
+    shape = RoundedCornerShape(14.dp),
+    modifier = modifier
+      .width(130.dp)
+      .border(1.dp, HudBorder, RoundedCornerShape(14.dp)),
+  ) {
+    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+          text = "${hud.vehicleSpeedKmh}",
+          color = RedgovGold,
+          fontSize = 22.sp,
+          fontWeight = FontWeight.ExtraBold,
+          maxLines = 1,
+        )
+        Spacer(modifier = Modifier.width(4.dp))
+        Text(
+          text = "km/h",
+          color = HudTextSecondary,
+          fontSize = 10.sp,
+          fontWeight = FontWeight.Bold,
+          maxLines = 1,
+        )
+      }
+      if (hud.vehicleName.isNotBlank()) {
+        Text(
+          text = hud.vehicleName,
+          color = HudTextSecondary,
+          fontSize = 9.sp,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+      Spacer(modifier = Modifier.height(5.dp))
+      VehicleMiniBar(
+        label = "TANQUE",
+        fraction = hud.vehicleFuel / 100f,
+        color = if (hud.vehicleFuel < 15f) RedgovCrimson else RedgovGold,
+        valueText = "${hud.vehicleFuel.toInt()}%",
+      )
+      if (hud.isSportsCar) {
+        Spacer(modifier = Modifier.height(3.dp))
+        VehicleMiniBar(
+          label = "NITRO",
+          fraction = hud.vehicleNitro / 100f,
+          color = RedgovCyan,
+          valueText = "${hud.vehicleNitro.toInt()}%",
+        )
+      }
+      if (hud.vehicleDamage > 5f) {
+        Spacer(modifier = Modifier.height(3.dp))
+        VehicleMiniBar(
+          label = "AVARIA",
+          fraction = hud.vehicleDamage / 100f,
+          color = RedgovCrimson,
+          valueText = "${hud.vehicleDamage.toInt()}%",
+        )
+      }
+    }
   }
 }
 
@@ -808,7 +1036,7 @@ fun VirtualJoystick(
     Box(
       contentAlignment = Alignment.Center,
       modifier = Modifier
-        .size(124.dp)
+        .size(116.dp)
         .testTag("virtual_joystick")
         .pointerInput(Unit) {
           detectDragGestures(
@@ -880,30 +1108,15 @@ private fun OnFootActionCluster(
   onOpenInventory: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  // 2.6: 2 fileiras em vez de 3 — libera o meio-direita da tela.
   Column(
     modifier = modifier,
     horizontalAlignment = Alignment.End,
     verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
-    // Botao ATIRAR (arma comprada na Loja de Armas)
+    // Fileira de cima: mochila, ATIRAR (maior), pular
     Row(
-      horizontalArrangement = Arrangement.spacedBy(10.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      ActionCircleButton(
-        icon = Icons.Filled.MyLocation,
-        label = if (hud.hasWeapon) "ATIRAR ${hud.ammo}" else "ATIRAR",
-        active = hud.hasWeapon,
-        accentColor = RedgovCrimson,
-        sizeDp = 66,
-        testTag = "shoot_button",
-        onClick = onShoot,
-      )
-    }
-
-    // Top row: Backpack, Contextual Action (glowing when active!), Jump
-    Row(
-      horizontalArrangement = Arrangement.spacedBy(10.dp),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       ActionCircleButton(
@@ -911,8 +1124,55 @@ private fun OnFootActionCluster(
         label = if (hud.inventory.isEmpty()) "MOCHILA" else "BOLSA (${hud.inventory.sumOf { it.quantity }})",
         active = hud.inventory.isNotEmpty(),
         accentColor = RedgovCyan,
+        sizeDp = 52,
         testTag = "inventory_button",
         onClick = onOpenInventory,
+      )
+
+      ActionCircleButton(
+        icon = Icons.Filled.MyLocation,
+        label = if (hud.hasWeapon) "ATIRAR ${hud.ammo}" else "ATIRAR",
+        active = hud.hasWeapon,
+        accentColor = RedgovCrimson,
+        sizeDp = 60,
+        testTag = "shoot_button",
+        onClick = onShoot,
+      )
+
+      ActionCircleButton(
+        icon = Icons.Filled.ArrowUpward,
+        label = "PULAR",
+        active = false,
+        accentColor = Color.White,
+        sizeDp = 52,
+        testTag = "jump_button",
+        onClick = onJump,
+      )
+    }
+
+    // Fileira de baixo: deitar, agachar, ACAO contextual (maior), correr
+    Row(
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      ActionCircleButton(
+        icon = Icons.Filled.Hotel,
+        label = "DEITAR",
+        active = hud.isProne,
+        accentColor = RedgovCyan,
+        sizeDp = 52,
+        testTag = "prone_button",
+        onClick = onToggleProne,
+      )
+
+      ActionCircleButton(
+        icon = Icons.Filled.KeyboardDoubleArrowDown,
+        label = "AGACHAR",
+        active = hud.isCrouching,
+        accentColor = RedgovGold,
+        sizeDp = 52,
+        testTag = "crouch_button",
+        onClick = onToggleCrouch,
       )
 
       val actionLabel = when (hud.contextualAction) {
@@ -947,42 +1207,9 @@ private fun OnFootActionCluster(
         label = actionLabel,
         active = hasAction,
         accentColor = actionAccent,
-        sizeDp = 62,
+        sizeDp = 58,
         testTag = "contextual_action_button",
         onClick = onContextualAction,
-      )
-
-      ActionCircleButton(
-        icon = Icons.Filled.ArrowUpward,
-        label = "PULAR",
-        active = false,
-        accentColor = Color.White,
-        testTag = "jump_button",
-        onClick = onJump,
-      )
-    }
-
-    // Bottom row: Prone, Crouch, Sprint (hold)
-    Row(
-      horizontalArrangement = Arrangement.spacedBy(10.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      ActionCircleButton(
-        icon = Icons.Filled.Hotel,
-        label = "DEITAR",
-        active = hud.isProne,
-        accentColor = RedgovCyan,
-        testTag = "prone_button",
-        onClick = onToggleProne,
-      )
-
-      ActionCircleButton(
-        icon = Icons.Filled.KeyboardDoubleArrowDown,
-        label = "AGACHAR",
-        active = hud.isCrouching,
-        accentColor = RedgovGold,
-        testTag = "crouch_button",
-        onClick = onToggleCrouch,
       )
 
       HoldCircleButton(
@@ -990,6 +1217,7 @@ private fun OnFootActionCluster(
         label = "CORRER",
         active = hud.isSprinting,
         accentColor = RedgovEmerald,
+        sizeDp = 52,
         testTag = "sprint_button",
         onHoldChanged = onSprintChanged,
       )
@@ -1022,8 +1250,8 @@ private fun VehicleDrivingControls(
     Row(
       modifier = Modifier
         .align(Alignment.BottomStart)
-        .padding(start = 6.dp, bottom = 6.dp),
-      horizontalArrangement = Arrangement.spacedBy(12.dp),
+        .padding(start = 4.dp, bottom = 4.dp),
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       HoldCircleButton(
@@ -1031,7 +1259,7 @@ private fun VehicleDrivingControls(
         label = "ESQ",
         active = leftHeld,
         accentColor = RedgovCyan,
-        sizeDp = 64,
+        sizeDp = 58,
         testTag = "steer_left_button",
         onHoldChanged = { leftHeld = it },
       )
@@ -1040,118 +1268,37 @@ private fun VehicleDrivingControls(
         label = "DIR",
         active = rightHeld,
         accentColor = RedgovCyan,
-        sizeDp = 64,
+        sizeDp = 58,
         testTag = "steer_right_button",
         onHoldChanged = { rightHeld = it },
       )
     }
 
-    // Bottom-Center: Digital Speedometer
-    Surface(
-      color = HudSurfaceDark,
-      shape = RoundedCornerShape(14.dp),
+    // Velocimetro (2.6): canto inferior direito, ACIMA dos botoes de direcao
+    // (fileiras de 54 + 8 + 60dp + margens = 138dp do rodape). Nunca no centro.
+    VehicleSpeedometer(
+      hud = hud,
       modifier = Modifier
-        .align(Alignment.BottomCenter)
-        .padding(bottom = 8.dp)
-        .border(1.dp, HudBorder, RoundedCornerShape(14.dp)),
-    ) {
-      Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-      ) {
-        Text(
-          text = "${hud.vehicleSpeedKmh} KM/H",
-          color = RedgovGold,
-          fontSize = 18.sp,
-          fontWeight = FontWeight.ExtraBold,
-        )
-        Text(
-          text = hud.vehicleName,
-          color = HudTextSecondary,
-          fontSize = 10.sp,
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          Icon(
-            imageVector = Icons.Filled.LocalGasStation,
-            contentDescription = "Combustível",
-            tint = if (hud.vehicleFuel < 15f) RedgovCrimson else RedgovGold,
-            modifier = Modifier.size(12.dp),
-          )
-          Spacer(modifier = Modifier.width(4.dp))
-          LinearProgressIndicator(
-            progress = { (hud.vehicleFuel / 100f).coerceIn(0f, 1f) },
-            color = if (hud.vehicleFuel < 15f) RedgovCrimson else RedgovGold,
-            trackColor = Color(0x33FFFFFF),
-            modifier = Modifier
-              .width(92.dp)
-              .height(6.dp)
-              .clip(RoundedCornerShape(3.dp)),
-          )
-          Spacer(modifier = Modifier.width(4.dp))
-          Text(
-            text = "${hud.vehicleFuel.toInt()}%",
-            color = HudTextSecondary,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.SemiBold,
-          )
-        }
-        if (hud.isSportsCar) {
-          Spacer(modifier = Modifier.height(3.dp))
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-              imageVector = Icons.Filled.Bolt,
-              contentDescription = "Nitro",
-              tint = RedgovCyan,
-              modifier = Modifier.size(12.dp),
-            )
-            Spacer(modifier = Modifier.width(4.dp))
-            LinearProgressIndicator(
-              progress = { (hud.vehicleNitro / 100f).coerceIn(0f, 1f) },
-              color = RedgovCyan,
-              trackColor = Color(0x33FFFFFF),
-              modifier = Modifier
-                .width(92.dp)
-                .height(6.dp)
-                .clip(RoundedCornerShape(3.dp)),
-            )
-            Spacer(modifier = Modifier.width(4.dp))
-            Text(
-              text = "NITRO",
-              color = RedgovCyan,
-              fontSize = 9.sp,
-              fontWeight = FontWeight.ExtraBold,
-            )
-          }
-        }
-        if (hud.vehicleDamage > 5f) {
-          Spacer(modifier = Modifier.height(3.dp))
-          Text(
-            text = "Avaria ${hud.vehicleDamage.toInt()}% — oficina conserta",
-            color = RedgovCrimson,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-          )
-        }
-      }
-    }
+        .align(Alignment.BottomEnd)
+        .padding(end = 4.dp, bottom = 138.dp),
+    )
 
-    // Bottom-Right: Horn, Exit, Handbrake, Brake/Reverse, Accelerate
+    // Bottom-Right: Nitro, Horn, Exit / Handbrake, Brake/Reverse, Accelerate
     Column(
       modifier = Modifier
         .align(Alignment.BottomEnd)
-        .padding(end = 6.dp, bottom = 6.dp),
+        .padding(end = 4.dp, bottom = 4.dp),
       horizontalAlignment = Alignment.End,
-      verticalArrangement = Arrangement.spacedBy(10.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (hud.isSportsCar) {
           HoldCircleButton(
             icon = Icons.Filled.Bolt,
             label = "NITRO",
             active = nitroHeld,
             accentColor = RedgovCyan,
-            sizeDp = 58,
+            sizeDp = 54,
             testTag = "nitro_button",
             onHoldChanged = {
               nitroHeld = it
@@ -1164,6 +1311,7 @@ private fun VehicleDrivingControls(
           label = "BUZINA",
           active = false,
           accentColor = RedgovGold,
+          sizeDp = 50,
           testTag = "horn_button",
           onClick = onHorn,
         )
@@ -1172,18 +1320,19 @@ private fun VehicleDrivingControls(
           label = "SAIR",
           active = true,
           accentColor = RedgovPink,
+          sizeDp = 50,
           testTag = "exit_vehicle_button",
           onClick = onExitVehicle,
         )
       }
 
-      Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         HoldCircleButton(
           icon = Icons.Filled.GraphicEq,
           label = "MÃO",
           active = handbrakeHeld,
           accentColor = RedgovCrimson,
-          sizeDp = 54,
+          sizeDp = 50,
           testTag = "handbrake_button",
           onHoldChanged = { handbrakeHeld = it },
         )
@@ -1192,7 +1341,7 @@ private fun VehicleDrivingControls(
           label = "FREAR/RÉ",
           active = brakeHeld,
           accentColor = RedgovCrimson,
-          sizeDp = 58,
+          sizeDp = 54,
           testTag = "brake_button",
           onHoldChanged = { brakeHeld = it },
         )
@@ -1201,7 +1350,7 @@ private fun VehicleDrivingControls(
           label = "ACELERAR",
           active = gasHeld,
           accentColor = RedgovEmerald,
-          sizeDp = 64,
+          sizeDp = 60,
           testTag = "gas_button",
           onHoldChanged = { gasHeld = it },
         )
@@ -1220,7 +1369,7 @@ private fun ActionCircleButton(
   testTag: String,
   onClick: () -> Unit,
 ) {
-  val bg = if (active) accentColor.copy(alpha = 0.30f) else HudSurfaceDark
+  val bg = if (active) accentColor.copy(alpha = 0.30f) else Color(0xA6131722)
   val border = if (active) accentColor else HudBorder
   Box(
     contentAlignment = Alignment.Center,
@@ -1245,6 +1394,8 @@ private fun ActionCircleButton(
         fontSize = 8.sp,
         fontWeight = FontWeight.Bold,
         maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(horizontal = 3.dp),
       )
     }
   }
@@ -1271,7 +1422,7 @@ private fun HoldCircleButton(
   }
 
   val lit = isPressed || active
-  val bg = if (lit) accentColor.copy(alpha = 0.34f) else HudSurfaceDark
+  val bg = if (lit) accentColor.copy(alpha = 0.34f) else Color(0xA6131722)
   val border = if (lit) accentColor else HudBorder
 
   Box(
@@ -1301,6 +1452,8 @@ private fun HoldCircleButton(
         fontSize = 8.sp,
         fontWeight = FontWeight.Bold,
         maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(horizontal = 3.dp),
       )
     }
   }

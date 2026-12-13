@@ -1106,7 +1106,7 @@ private class FunctionalCityBuilder(private val w: GhostCityWorld) {
       subtitle = "Multas e documentos • Zona Leste", category = ShopCategory.POLICE,
       clerkName = "Delegada Marta",
       greeting = "Multa pendente ou documento vencido? Regulariza aqui comigo e sai de ficha limpa.",
-      centerX = 42f, centerZ = 30f, worldW = 14f, worldD = 12f, doorSide = "west",
+      centerX = 45f, centerZ = 30f, worldW = 12f, worldD = 12f, doorSide = "west",
       kind = "police", accentColor = blue, chunkName = "redland-leste",
       topModel = "kc-policia.rgm", wallColor = wallCool,
       items = fineItems("delegacia_redland"),
@@ -1118,13 +1118,13 @@ private class FunctionalCityBuilder(private val w: GhostCityWorld) {
       subtitle = "Cursos e qualificacao • Zona Norte", category = ShopCategory.EDUCATION,
       clerkName = "Prof. Helena (Secretaria)",
       greeting = "Matriculas abertas! Cada nivel de curso aumenta sua habilidade e libera trabalhos melhores.",
-      centerX = 0f, centerZ = -92f, worldW = 28f, worldD = 10f, doorSide = "south",
+      centerX = 28f, centerZ = -128f, worldW = 28f, worldD = 10f, doorSide = "south",
       kind = "university", accentColor = green, chunkName = "redland-norte",
       topModel = "kc-universidade.rgm", h = 5.2f, floorColor = floorWood,
       items = courseItems(),
     )
     // mastro da bandeira em frente a universidade
-    begin(0f, -92f, 28f, 10f, "south", 5.2f, "redland-norte", green)
+    begin(28f, -128f, 28f, 10f, "south", 5.2f, "redland-norte", green)
     lbox(11.5f, 3.4f, -7.6f, 0.18f, 6.8f, 0.18f, metal, MaterialKind.CAR_METALLIC)
     lbox(12.7f, 6.15f, -7.6f, 2.4f, 1.25f, 0.10f, green, collide = false)
     lbox(12.7f, 6.15f, -7.72f, 1.1f, 0.62f, 0.06f, gold, MaterialKind.EMISSIVE_NEON, collide = false, emissive = 0.45f)
@@ -1137,9 +1137,9 @@ private class FunctionalCityBuilder(private val w: GhostCityWorld) {
     )
     registerHouse(
       id = "mansao_lago_redland", name = "Mansao Vista do Lago", city = "Redland", price = 80000,
-      centerX = 92f, centerZ = -14f, worldW = 10f, worldD = 20f, doorSide = "west",
+      centerX = 93f, centerZ = -14f, worldW = 10f, worldD = 20f, doorSide = "west",
       accentColor = gold, chunkName = "redland-leste", topModel = "kc-casa-terraco.rgm",
-      garageTangentSign = 1f, h = 5.0f,
+      garageTangentSign = 1f, h = 5.0f, garageFrontLx = 4.8f,
     )
   }
 
@@ -1206,7 +1206,7 @@ private class FunctionalCityBuilder(private val w: GhostCityWorld) {
       subtitle = "Combustivel • Vila Aurora", category = ShopCategory.FUEL,
       clerkName = "Frentista Leo",
       greeting = "Completa o tanque ai nas bombas e pega um salgado na conveniencia!",
-      centerX = 500f, centerZ = -13f, worldW = 14f, worldD = 16f, doorSide = "west",
+      centerX = 502f, centerZ = -13.8f, worldW = 14f, worldD = 16f, doorSide = "west",
       kind = "fuel", accentColor = red, chunkName = "vila-aurora",
       floorColor = floorDark, crosswalk = false, bench = false, signTotem = false,
       items = fuelItems("posto_aurora") + listOf(
@@ -1230,13 +1230,13 @@ private class FunctionalCityBuilder(private val w: GhostCityWorld) {
 
     registerHouse(
       id = "casa_vila_aurora_simples", name = "Casa Simples da Vila", city = "Vila Aurora", price = 15000,
-      centerX = 364f, centerZ = 39f, worldW = 14f, worldD = 16f, doorSide = "east",
+      centerX = 362f, centerZ = 39f, worldW = 14f, worldD = 16f, doorSide = "east",
       accentColor = orange, chunkName = "vila-aurora", topModel = "kc-casa-simples.rgm",
       garageTangentSign = 1f, garageFrontLx = -4.8f,
     )
     registerHouse(
       id = "sobrado_vila_aurora", name = "Sobrado Aurora", city = "Vila Aurora", price = 35000,
-      centerX = 496f, centerZ = -39f, worldW = 14f, worldD = 16f, doorSide = "west",
+      centerX = 498f, centerZ = -39f, worldW = 14f, worldD = 16f, doorSide = "west",
       accentColor = teal, chunkName = "vila-aurora", topModel = "kc-casa-sobrado.rgm",
       garageTangentSign = -1f, garageFrontLx = -4.8f,
     )
@@ -1253,7 +1253,7 @@ private class FunctionalCityBuilder(private val w: GhostCityWorld) {
       subtitle = "Supermercado • Porto Alto", category = ShopCategory.MARKET,
       clerkName = "Fernanda (Gerente)",
       greeting = "Bem-vindo! Rotisserie, importados e marmita executiva no balcao.",
-      centerX = -66f, centerZ = -417f, worldW = 16f, worldD = 16f, doorSide = "east",
+      centerX = -68f, centerZ = -417f, worldW = 16f, worldD = 16f, doorSide = "east",
       kind = "market", accentColor = teal, chunkName = "porto-alto",
       topModel = "kc-mercado.rgm",
       items = listOf(
@@ -1268,7 +1268,7 @@ private class FunctionalCityBuilder(private val w: GhostCityWorld) {
       subtitle = "Moda de luxo • Porto Alto", category = ShopCategory.CLOTHES,
       clerkName = "Valentina (Consultora)",
       greeting = "Colecao nova de ternos e pecas douradas. O provador fica no fundo, a direita.",
-      centerX = 66f, centerZ = -417f, worldW = 16f, worldD = 16f, doorSide = "west",
+      centerX = 68f, centerZ = -417f, worldW = 16f, worldD = 16f, doorSide = "west",
       kind = "clothes", accentColor = gold, chunkName = "porto-alto",
       topModel = "kc-galeria-salas.rgm", floorColor = floorWood,
       items = outfitItems("porto_alto", listOf("terno", "luxo", "esportivo")),
@@ -1278,7 +1278,7 @@ private class FunctionalCityBuilder(private val w: GhostCityWorld) {
       subtitle = "Agencia premium • Porto Alto", category = ShopCategory.BANK,
       clerkName = "Ricardo (Gerente Premium)",
       greeting = "Agencia premium do RedBank: deposito rende juros ao dormir e saque sem taxa, como em Redland.",
-      centerX = -13f, centerZ = -498f, worldW = 18f, worldD = 16f, doorSide = "south",
+      centerX = -14f, centerZ = -498f, worldW = 14f, worldD = 16f, doorSide = "south",
       kind = "bank", accentColor = blue, chunkName = "porto-alto",
       topModel = "kc-banco.rgm", wallColor = wallCool,
       items = bankItems("redbank_porto"),
@@ -1288,7 +1288,7 @@ private class FunctionalCityBuilder(private val w: GhostCityWorld) {
       subtitle = "Hospedagem de luxo • Porto Alto", category = ShopCategory.HOTEL,
       clerkName = "Sofia (Concierge)",
       greeting = "Seja bem-vindo ao Palace. Suite com vista para a cidade e cafe da manha incluso.",
-      centerX = 13f, centerZ = -498f, worldW = 20f, worldD = 16f, doorSide = "south",
+      centerX = 14f, centerZ = -498f, worldW = 14f, worldD = 16f, doorSide = "south",
       kind = "hotel", accentColor = gold, chunkName = "porto-alto",
       topModel = "kc-hotel.rgm", h = 5.4f, floorColor = floorWood,
       items = hotelItems("hotel_porto", suitePrice = 450),
@@ -1298,7 +1298,7 @@ private class FunctionalCityBuilder(private val w: GhostCityWorld) {
       subtitle = "Reparo e revisao • Porto Alto", category = ShopCategory.REPAIR,
       clerkName = "Mecanica Gabi",
       greeting = "Bateu o carro? Sobe no elevador que eu deixo ele como novo.",
-      centerX = 66f, centerZ = -443f, worldW = 16f, worldD = 16f, doorSide = "west",
+      centerX = 68f, centerZ = -443f, worldW = 16f, worldD = 16f, doorSide = "west",
       kind = "repair", accentColor = orange, chunkName = "porto-alto",
       floorColor = floorDark, crosswalk = false,
       items = repairItems("oficina_porto") + fuelItems("oficina_porto"),
@@ -1308,7 +1308,7 @@ private class FunctionalCityBuilder(private val w: GhostCityWorld) {
       subtitle = "Multas e documentos • Porto Alto", category = ShopCategory.POLICE,
       clerkName = "Delegado Prado",
       greeting = "Multas e documentos se resolvem aqui. Ficha limpa, vida tranquila.",
-      centerX = -66f, centerZ = -443f, worldW = 16f, worldD = 16f, doorSide = "east",
+      centerX = -68f, centerZ = -443f, worldW = 16f, worldD = 16f, doorSide = "east",
       kind = "police", accentColor = blue, chunkName = "porto-alto",
       topModel = "kc-policia.rgm", wallColor = wallCool,
       items = fineItems("delegacia_porto"),
@@ -1320,14 +1320,16 @@ private class FunctionalCityBuilder(private val w: GhostCityWorld) {
       subtitle = "Concessionaria • Porto Alto", category = ShopCategory.CARS,
       clerkName = "Vendedor Enzo",
       greeting = "Bem-vindo a RedMotors Luxo! Hatch esportivo, sedan GT, SUV Platinum e os de corrida estao na vitrine.",
-      centerX = 0f, centerZ = -356f, worldW = 28f, worldD = 16f, doorSide = "north",
+      centerX = 38f, centerZ = -320f, worldW = 28f, worldD = 16f, doorSide = "west",
       kind = "dealership", accentColor = gold, chunkName = "porto-alto",
       h = 5.6f, floorColor = floorDark, wallColor = wallCool,
       crosswalk = false, bench = false, signTotem = false,
       items = carItems(),
     )
     // patio da concessionaria: vagas, totem e carros de test-drive
-    begin(0f, -356f, 28f, 16f, "north", 5.6f, "porto-alto", gold)
+    begin(38f, -320f, 28f, 16f, "west", 5.6f, "porto-alto", gold)
+    // acesso asfaltado do patio ate a BR-430 (predio fora do eixo, 2.6)
+    lbox(0f, 0.04f, -24f, 16f, 0.07f, 18f, floorDark, MaterialKind.ASPHALT_ROAD, collide = false)
     for (px in listOf(-3.6f, 3.6f)) {
       parkingLines(px, -11.5f)
     }
@@ -1338,15 +1340,15 @@ private class FunctionalCityBuilder(private val w: GhostCityWorld) {
 
     registerHouse(
       id = "casa_porto_alto", name = "Casa Porto Alto", city = "Porto Alto", price = 30000,
-      centerX = -66f, centerZ = -469f, worldW = 16f, worldD = 16f, doorSide = "east",
+      centerX = -68f, centerZ = -469f, worldW = 16f, worldD = 16f, doorSide = "east",
       accentColor = blue, chunkName = "porto-alto", topModel = "sub-house-c.rgm",
       garageTangentSign = 1f, garageFrontLx = -4.8f,
     )
     registerHouse(
       id = "cobertura_porto_alto", name = "Cobertura Luxo Porto Alto", city = "Porto Alto", price = 70000,
-      centerX = 42f, centerZ = -498f, worldW = 20f, worldD = 16f, doorSide = "south",
+      centerX = 39f, centerZ = -498f, worldW = 16f, worldD = 16f, doorSide = "south",
       accentColor = gold, chunkName = "porto-alto", topModel = "kc-casa-terraco.rgm",
-      garageTangentSign = -1f, h = 5.0f,
+      garageTangentSign = 1f, h = 5.0f, garageFrontLx = 4.8f,
     )
   }
 }
