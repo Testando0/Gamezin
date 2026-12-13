@@ -91,6 +91,12 @@ data class VehicleState(
   val hornTimer: Float = 0f,
   val routeWaypoints: List<Vec3> = emptyList(),
   val currentWaypointIdx: Int = 0,
+  // 2.3: carro na agua afunda (0 = seco, ~1.15 = submerso ate o teto)
+  val sinkDepth: Float = 0f,
+  val engineDead: Boolean = false,
+  val sunkTimer: Float = 0f,
+  val homePosition: Vec3 = position,
+  val homeYawDeg: Float = yawDeg,
 ) {
   override fun equals(other: Any?): Boolean {
     if (this === other) return true
@@ -364,13 +370,17 @@ data class ElevatorState(
   val doorOpen: Float = 0f,
   val cabinCenter: Vec3 = ElevatorLayout.dockCenter(0),
   val displayFloor: Float = 0f,
+  // 2.3: deslocamento VERTICAL da viagem (a cabine nunca anda em XZ;
+  // ela some do hall de origem com portas fechadas e reaparece no destino)
+  val rideOffsetY: Float = 0f,
 )
 
 /**
  * Geometria fixa do elevador: cabine unica que atraca em 3 halls
  * (terreo no lobby, 3o andar corredor, 5o andar apartamento). A entrada
- * da cabine fica sempre no lado oeste (-X); durante a viagem as portas
- * ficam fechadas e a cabine desliza entre os docks.
+ * da cabine fica sempre no lado oeste (-X). Na viagem (2.3) a cabine
+ * fechada sobe/desce na vertical dentro do poco (sem movimento em XZ
+ * visivel) e so reaparece no dock de destino com as portas fechadas.
  */
 object ElevatorLayout {
   val floors = listOf(0, 3, 5)

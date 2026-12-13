@@ -846,25 +846,27 @@ class GameSimulation(
         }
       }
       ElevatorPhase.MOVING -> {
+        // 2.3: viagem SO vertical dentro do poco fechado. A cabine fica
+        // no XZ do hall de origem subindo/descendo (invisivel de fora,
+        // portas dos halls fechadas) e reaparece no destino ainda fechada.
         elevatorMoveTimer += dt
         val t = clamp(elevatorMoveTimer / elevatorMoveDuration, 0f, 1f)
         val smooth = t * t * (3f - 2f * t)
         val dest = ElevatorLayout.dockCenter(elevator.targetFloor)
+        val dirSign = if (elevator.targetFloor > elevatorFromFloor) 1f else -1f
+        val travelY = dirSign * smooth * (1.7f + 0.55f * abs(elevator.targetFloor - elevatorFromFloor))
         val shakeY = sin(elapsedTime * 31f) * 0.012f * sin(t * PI.toFloat())
-        val center = Vec3(
-          lerp(elevatorFromCenter.x, dest.x, smooth),
-          shakeY,
-          lerp(elevatorFromCenter.z, dest.z, smooth),
-        )
+        val center = Vec3(elevatorFromCenter.x, travelY + shakeY, elevatorFromCenter.z)
         elevator = elevator.copy(
           cabinCenter = center,
+          rideOffsetY = travelY,
           displayFloor = lerp(elevatorFromFloor.toFloat(), elevator.targetFloor.toFloat(), smooth),
         )
         if (elevatorRiding) {
           player = player.copy(
             position = Vec3(
               center.x + elevatorPlayerOffset.x,
-              max(0f, center.y),
+              center.y,
               center.z + elevatorPlayerOffset.z,
             ),
             velocity = Vec3.ZERO,
@@ -874,11 +876,24 @@ class GameSimulation(
         }
         if (t >= 1f) {
           val arrived = elevator.targetFloor
+          if (elevatorRiding) {
+            // Reposiciona em silencio (portas ainda fechadas) no destino
+            player = player.copy(
+              position = Vec3(
+                dest.x + elevatorPlayerOffset.x,
+                0f,
+                dest.z + elevatorPlayerOffset.z,
+              ),
+              velocity = Vec3.ZERO,
+              isGrounded = true,
+            )
+          }
           elevator = elevator.copy(
             floor = arrived,
             phase = ElevatorPhase.OPENING,
             cabinCenter = dest,
             displayFloor = arrived.toFloat(),
+            rideOffsetY = 0f,
           )
           elevatorPendingFloor = arrived
           elevatorRiding = false
@@ -894,16 +909,16 @@ class GameSimulation(
   private fun elevatorColliders(): List<AABB> {
     val out = ArrayList<AABB>()
     val c = elevator.cabinCenter
-    // Paredes da cabine (fundo leste + laterais norte/sul)
-    out += AABB(c.x + 1.32f, 0f, 44.35f, c.x + 1.78f, 3.1f, 47.65f)
-    out += AABB(c.x - 1.65f, 0f, 44.12f, c.x + 1.65f, 3.1f, 44.52f)
-    out += AABB(c.x - 1.65f, 0f, 47.48f, c.x + 1.65f, 3.1f, 47.88f)
+    // Paredes da cabine (fundo leste + laterais norte/sul), seguindo o Y da viagem
+    out += AABB(c.x + 1.32f, c.y, 44.35f, c.x + 1.78f, c.y + 3.1f, 47.65f)
+    out += AABB(c.x - 1.65f, c.y, 44.12f, c.x + 1.65f, c.y + 3.1f, 44.52f)
+    out += AABB(c.x - 1.65f, c.y, 47.48f, c.x + 1.65f, c.y + 3.1f, 47.88f)
     // Portas deslizantes da cabine (fecham a entrada oeste)
     val entranceX = c.x - ElevatorLayout.CABIN_HALF_X
     val openHalf = ElevatorLayout.DOOR_HALF_Z * elevator.doorOpen
     if (elevator.doorOpen < 0.98f) {
-      out += AABB(entranceX - 0.20f, 0f, 44.45f, entranceX + 0.20f, 3.0f, 46f - openHalf)
-      out += AABB(entranceX - 0.20f, 0f, 46f + openHalf, entranceX + 0.20f, 3.0f, 47.55f)
+      out += AABB(entranceX - 0.20f, c.y, 44.45f, entranceX + 0.20f, c.y + 3.0f, 46f - openHalf)
+      out += AABB(entranceX - 0.20f, c.y, 46f + openHalf, entranceX + 0.20f, c.y + 3.0f, 47.55f)
     }
     // Poco vazio nos halls onde a cabine nao esta: bloqueia a abertura
     for (floor in ElevatorLayout.floors) {
@@ -1283,6 +1298,11 @@ class GameSimulation(
       nextY = lerp(nextY, swimY, clamp(dt * 5f, 0f, 1f))
       vy = 0f
       grounded = false
+    } else if (isSwimmingState && nextY < groundY - 0.02f) {
+      // Saindo pela margem: sobe suave ate o chao, sem pulo/teleporte
+      nextY = lerp(nextY, groundY, clamp(dt * 6f, 0f, 1f))
+      vy = 0f
+      grounded = false
     } else if (nextY <= groundY) {
       nextY = groundY
       vy = 0f
@@ -1323,7 +1343,7 @@ class GameSimulation(
       // Ninguem sai da cabine em viagem
       nextX = clamp(nextX, elevator.cabinCenter.x - 1.12f, elevator.cabinCenter.x + 1.12f)
       nextZ = clamp(nextZ, 44.88f, 47.12f)
-      nextY = max(0f, elevator.cabinCenter.y)
+      nextY = elevator.cabinCenter.y
       elevatorPlayerOffset = Vec3(nextX - elevator.cabinCenter.x, 0f, nextZ - elevator.cabinCenter.z)
     }
 
@@ -1364,6 +1384,16 @@ class GameSimulation(
     )
   }
 
+  /** Profundidade de afundamento: sobe na agua, recupera fora dela (2.3). */
+  private fun sinkDepthFor(v: VehicleState, x: Float, z: Float, dt: Float): Float {
+    val inWater = world.waterZones.any { it.contains(x, z) }
+    return if (inWater) {
+      (v.sinkDepth + dt * 0.38f).coerceAtMost(1.15f)
+    } else {
+      (v.sinkDepth - dt * 0.55f).coerceAtLeast(0f)
+    }
+  }
+
   private fun updateVehicles(dt: Float) {
     val hornNow = hornQueued
     hornQueued = false
@@ -1381,7 +1411,9 @@ class GameSimulation(
         val steerAngle = lerp(v.steerAngleDeg, targetSteerAngle, dt * 10f)
 
         var speed = v.speed
-        if (gasHeld) {
+        val vehicleZoneEarly = world.waterZones.firstOrNull { it.contains(v.position.x, v.position.z) }
+        val engineDeadNow = v.engineDead || (vehicleZoneEarly != null && v.sinkDepth > 0.30f)
+        if (gasHeld && !engineDeadNow) {
           speed += 13.5f * dt
         } else if (brakeHeld) {
           speed -= if (speed > 0.5f) 20f * dt else 9.5f * dt
@@ -1395,13 +1427,16 @@ class GameSimulation(
           speed *= (1f - 4.2f * dt).coerceAtLeast(0f)
         }
         speed = clamp(speed, -10f, 27f) // Max ~97 km/h
-        val vehicleZone = world.waterZones.firstOrNull { it.contains(v.position.x, v.position.z) }
+        val vehicleZone = vehicleZoneEarly
         if (vehicleZone != null) {
-          // Carro na agua: arrasto pesado ate voltar para a margem/ponte
-          speed *= (1f - 2.6f * dt).coerceAtLeast(0f)
+          // 2.3: carro na agua AFUNDA e o motor morre (nada de andar sobre a agua)
+          speed *= (1f - 3.2f * dt).coerceAtLeast(0f)
           if (waterToastCooldown <= 0f) {
             waterToastCooldown = 6f
-            showToast("Carro no ${vehicleZone.name}! Volte para a margem ou para a ponte.")
+            showToast(
+              if (engineDeadNow) "O motor morreu e o carro esta afundando no ${vehicleZone.name}! Saia e nade!"
+              else "Carro no ${vehicleZone.name} afundando! Volte para a margem ou para a ponte!"
+            )
           }
         }
 
@@ -1432,7 +1467,7 @@ class GameSimulation(
         }
         if (crashed) sfx.playCrash()
         // Motor continuo + pneu cantando
-        sfx.updateEngine(abs(speed) * 3.6f, gasHeld)
+        sfx.updateEngine(if (engineDeadNow) 0f else abs(speed) * 3.6f, gasHeld && !engineDeadNow)
         if ((handbrakeHeld && abs(speed) > 7f) || (abs(steerAngle) > 24f && abs(speed) > 16f)) {
           if (elapsedTime - lastSkidTime > 0.7f) {
             lastSkidTime = elapsedTime
@@ -1440,12 +1475,18 @@ class GameSimulation(
           }
         }
 
-        // Dynamic suspension pitch & body roll
-        val targetPitch = if (gasHeld) -2.4f else if (brakeHeld || handbrakeHeld) 3.2f else 0f
-        val targetRoll = (steerAngle / 30f) * (speed / 20f) * 4.5f
+        // Dynamic suspension pitch & body roll (+ inclinacao ao afundar)
+        val sinkNow = sinkDepthFor(v, nextX, nextZ, dt)
+        val targetPitch = (if (gasHeld) -2.4f else if (brakeHeld || handbrakeHeld) 3.2f else 0f) + sinkNow * 7f
+        val targetRoll = (steerAngle / 30f) * (speed / 20f) * 4.5f + sinkNow * 5f
+        val zoneAtNext = world.waterZones.firstOrNull { it.contains(nextX, nextZ) }
+        val sinkY = if (zoneAtNext != null) zoneAtNext.surfaceY - sinkNow else -sinkNow
 
         v = v.copy(
-          position = Vec3(nextX, 0f, nextZ),
+          position = Vec3(nextX, sinkY, nextZ),
+          sinkDepth = sinkNow,
+          engineDead = engineDeadNow && zoneAtNext != null,
+          sunkTimer = if (sinkNow > 1.05f) v.sunkTimer + dt else 0f,
           yawDeg = nextYaw,
           speed = speed,
           steerAngleDeg = steerAngle,
@@ -1484,23 +1525,58 @@ class GameSimulation(
         val targetSpeed = if (playerDist < 5.5f && player.vehicleId == null) 0f else 8.2f
         val speed = lerp(v.speed, targetSpeed, dt * 3f)
 
+        var tx = v.position.x + sin(rad) * speed * dt
+        var tz = v.position.z + cos(rad) * speed * dt
+        // Trafego nunca entra na agua (ponte fica fora das zonas nadaveis)
+        if (world.waterZones.any { it.contains(tx, tz) }) {
+          tx = v.position.x
+          tz = v.position.z
+        }
+        val tSink = sinkDepthFor(v, tx, tz, dt)
+        val tZone = world.waterZones.firstOrNull { it.contains(tx, tz) }
         v = v.copy(
-          position = Vec3(v.position.x + sin(rad) * speed * dt, 0f, v.position.z + cos(rad) * speed * dt),
+          position = Vec3(tx, if (tZone != null) tZone.surfaceY - tSink else -tSink, tz),
           yawDeg = yaw,
-          speed = speed,
+          speed = if (tSink > 0.3f) 0f else speed,
           wheelSpinDeg = (v.wheelSpinDeg + speed * 110f * dt) % 360f,
           currentWaypointIdx = wpIdx,
+          sinkDepth = tSink,
+          engineDead = tSink > 0.3f,
+          sunkTimer = if (tSink > 1.05f) v.sunkTimer + dt else 0f,
         )
       } else {
-        // Parked car deceleration
+        // Parked car deceleration (+ afunda se estiver na agua)
         val speed = v.speed * (1f - 2.5f * dt).coerceAtLeast(0f)
         val rad = v.yawDeg * (PI.toFloat() / 180f)
-        v = v.copy(
-          position = Vec3(v.position.x + sin(rad) * speed * dt, 0f, v.position.z + cos(rad) * speed * dt),
-          speed = if (abs(speed) < 0.05f) 0f else speed,
-          pitchDeg = lerp(v.pitchDeg, 0f, dt * 6f),
-          rollDeg = lerp(v.rollDeg, 0f, dt * 6f),
-        )
+        val px2 = v.position.x + sin(rad) * speed * dt
+        val pz2 = v.position.z + cos(rad) * speed * dt
+        val pSink = sinkDepthFor(v, px2, pz2, dt)
+        val pZone = world.waterZones.firstOrNull { it.contains(px2, pz2) }
+        val pSunkTimer = if (pSink > 1.05f) v.sunkTimer + dt else 0f
+        v = if (pSunkTimer > 25f) {
+          // Guincho: carro submerso volta para o ponto original depois de 25s
+          showToast("${v.displayName} foi guinchado de volta para a rua.")
+          v.copy(
+            position = v.homePosition,
+            yawDeg = v.homeYawDeg,
+            speed = 0f,
+            sinkDepth = 0f,
+            engineDead = false,
+            sunkTimer = 0f,
+            pitchDeg = 0f,
+            rollDeg = 0f,
+          )
+        } else {
+          v.copy(
+            position = Vec3(px2, if (pZone != null) pZone.surfaceY - pSink else -pSink, pz2),
+            speed = if (abs(speed) < 0.05f) 0f else speed,
+            pitchDeg = lerp(v.pitchDeg, pSink * 7f, dt * 6f),
+            rollDeg = lerp(v.rollDeg, pSink * 5f, dt * 6f),
+            sinkDepth = pSink,
+            engineDead = pSink > 0.3f,
+            sunkTimer = pSunkTimer,
+          )
+        }
       }
 
       vehicles[i] = v
@@ -2044,11 +2120,28 @@ class GameSimulation(
       }
     }
 
-    val desiredPos = desiredTarget + dir * clippedDist
-    val safeY = max(desiredPos.y, 0.55f)
+    var desiredPos = desiredTarget + dir * clippedDist
+    // 2.3: camera presa dentro da cabine (nunca atravessa a parede na viagem)
+    if (playerInsideCabin() || (elevator.phase == ElevatorPhase.MOVING && elevatorRiding)) {
+      val c = elevator.cabinCenter
+      desiredPos = Vec3(
+        clamp(desiredPos.x, c.x - 1.22f, c.x + 1.22f),
+        clamp(desiredPos.y, c.y + 0.45f, c.y + 2.78f),
+        clamp(desiredPos.z, 44.78f, 47.22f),
+      )
+    }
+    val safeY = if (elevator.phase == ElevatorPhase.MOVING && elevatorRiding) {
+      desiredPos.y
+    } else {
+      max(desiredPos.y, 0.55f)
+    }
     val clampedPos = Vec3(desiredPos.x, safeY, desiredPos.z)
 
-    val followSpeed = clamp(dt * 12f, 0.05f, 1f)
+    val followSpeed = if (elevator.phase == ElevatorPhase.MOVING && elevatorRiding) {
+      clamp(dt * 30f, 0.2f, 1f)
+    } else {
+      clamp(dt * 12f, 0.05f, 1f)
+    }
     smoothCamTarget = lerpVec3(smoothCamTarget, desiredTarget, followSpeed)
     smoothCamPos = lerpVec3(smoothCamPos, clampedPos, followSpeed)
   }
@@ -2117,8 +2210,13 @@ class GameSimulation(
           exitZ = resolved.y
         }
       }
+      val exitZone = world.waterZones.firstOrNull { it.contains(exitX, exitZ) }
       player = player.copy(
-        position = Vec3(exitX, getGroundHeight(exitX, exitZ), exitZ),
+        position = Vec3(
+          exitX,
+          if (exitZone != null) exitZone.surfaceY - 0.30f else getGroundHeight(exitX, exitZ),
+          exitZ,
+        ),
         velocity = Vec3.ZERO,
         benchId = null,
         posture = PlayerPosture.IDLE,
@@ -2182,6 +2280,7 @@ class GameSimulation(
     var nearestVehicle: VehicleState? = null
     var bestDist = 3.5f
     for (v in vehicles) {
+      if (v.sinkDepth > 0.6f) continue // submerso: nao da para entrar
       val d = player.position.xzDistanceTo(v.position)
       if (d < bestDist) {
         bestDist = d

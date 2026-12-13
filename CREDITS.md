@@ -1,4 +1,4 @@
-# Créditos — modelos 3D (REDGOV 2.2)
+# Créditos — modelos 3D (REDGOV 2.3)
 
 Redland, Vila Aurora e Porto Alto usam modelos 3D de packs gratuitos
 licenciados em **CC0 1.0 (domínio público)** — uso comercial permitido,
@@ -16,3 +16,4 @@ Os modelos foram convertidos offline para o formato `.rgm` do jogo
 | City Kit (Roads) | Kenney (kenney.nl) | CC0 1.0 | Postes, cones, lixeiras e postes de energia das rodovias |
 | KayKit City Builder Bits | Kay Lousberg | CC0 1.0 | Prédios, carros dirigíveis/estacionados, bancos, semáforos e caixa d'água de Redland e Porto Alto |
 | Downtown City MegaKit | Quaternius | CC0 1.0 | Prédios downtown detalhados de Porto Alto (simplificados) |
+| Animated Characters (Protagonists) | Kenney (kenney.nl) | CC0 1.0 | Personagens animados com esqueleto (jogador, Crisálidas, Sexta Feira e atendentes) — idle, andar, correr, pular, agachar, atirar e cair (2.3) |

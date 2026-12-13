@@ -126,6 +126,17 @@ class GhostCityRenderer(
   private var carMeshes: Map<String, CarMeshes> = emptyMap()
   private var frameTimeSec = 0f
 
+  // 2.3: personagens animados com esqueleto (Kenney Protagonists CC0)
+  private var charBodies: Map<String, SkinnedCharacter> = emptyMap()
+  private class CharSlot(
+    val body: String,
+    val instance: SkinnedCharacter.Instance,
+    val mesh: DynamicMesh,
+  )
+  private val charSlots = HashMap<String, CharSlot>()
+  private var skinnedThisFrame = 0
+  private val handPosTmp = FloatArray(3)
+
   // Shadow Map FBO
   private var shadowFbo = 0
   private var shadowDepthTex = 0
@@ -204,6 +215,10 @@ class GhostCityRenderer(
       val right = RgmModelLoader.load(context, spec.wheelRightModel)?.let { GpuMesh.uploadBatched(it.vertices, it.indices) }
       if (body != null && left != null && right != null) key to CarMeshes(spec, body, left, right) else null
     }.toMap()
+    charBodies = SkinnedCharacter.BODY_NAMES.mapNotNull { name ->
+      SkinnedCharacter.load(context, name)?.let { name to it }
+    }.toMap()
+    charSlots.clear()
     cubeMesh = ProceduralMeshFactory.createUnitCube()
     sphereMesh = ProceduralMeshFactory.createSphere(8, 12)
     cylinderMesh = ProceduralMeshFactory.createCylinder(12)
@@ -424,6 +439,7 @@ class GhostCityRenderer(
       GLES32.glUniformMatrix4fv(uShadowModel, 1, false, modelMatrix, 0)
       cubeMesh.draw()
     }
+    skinnedThisFrame = 0
     for (npc in frame.npcs) {
       Mat4.trs(npc.position.x, npc.position.y + 0.9f, npc.position.z, 0f, npc.yawDeg, 0f, 0.6f, 1.7f, 0.5f, modelMatrix)
       GLES32.glUniformMatrix4fv(uShadowModel, 1, false, modelMatrix, 0)
@@ -622,6 +638,18 @@ class GhostCityRenderer(
         }
       }
     }
+    // Espuma/bolhas ao redor de carro afundando (2.3)
+    for (v in frame.vehicles) {
+      if (v.sinkDepth < 0.08f) continue
+      val zone = world.waterZones.firstOrNull { it.contains(v.position.x, v.position.z) } ?: continue
+      for (i in 0 until 12) {
+        val ang = t * 2.3f + i * (PI.toFloat() * 2f / 12f)
+        val radius = 1.55f + 0.35f * sin(t * 3.1f + i * 1.7f)
+        drawPart(sphereMesh, v.position.x + cos(ang) * radius, zone.surfaceY + 0.04f,
+          v.position.z + sin(ang) * radius * 1.35f,
+          0f, 0f, 0f, 0.34f, 0.10f, 0.34f, 0.92f, 0.98f, 1.0f, MaterialKind.EMISSIVE_NEON, 0.32f)
+      }
+    }
     // Anel de espuma ao redor do jogador nadando
     if (frame.player.posture == PlayerPosture.SWIMMING) {
       val px = frame.player.position.x
@@ -688,12 +716,20 @@ class GhostCityRenderer(
         MaterialKind.EMISSIVE_NEON, if (callLit) 1.0f else 0.10f)
     }
 
-    // Cabine (segue o centro animado da simulacao)
+    // Cabine (2.3: na viagem ela sobe/desce fechada dentro do poco e
+    // NAO e desenhada para quem esta fora — nada de cabine andando
+    // pelos predios; quem esta dentro ve so o interior fechado)
     val cx = elev.cabinCenter.x
     val cy = elev.cabinCenter.y
     val cdx = cx - frame.cameraPos.x
     val cdz = 46f - frame.cameraPos.z
     if (cdx * cdx + cdz * cdz > 90f * 90f) return
+    val cameraInsideCabin = frame.cameraPos.x in (cx - 1.7f)..(cx + 1.7f) &&
+      frame.cameraPos.z in 44.3f..47.7f &&
+      frame.cameraPos.y in (cy - 0.2f)..(cy + 3.2f)
+    val playerInsideCabin = frame.player.position.x in (cx - 1.7f)..(cx + 1.7f) &&
+      frame.player.position.z in 44.3f..47.7f
+    if (elev.phase == ElevatorPhase.MOVING && !cameraInsideCabin && !playerInsideCabin) return
     val wall = floatArrayOf(0.80f, 0.78f, 0.72f)
     val wood = floatArrayOf(0.42f, 0.28f, 0.17f)
     // Piso xadrez da cabine
@@ -737,6 +773,24 @@ class GhostCityRenderer(
     // Indicador interno acima da porta
     drawPart(cubeMesh, cx - 1.50f, cy + 2.82f, 46f, 0f, 0f, 0f, 0.06f, 0.30f, 1.0f,
       1.0f, 0.72f, 0.22f, MaterialKind.EMISSIVE_NEON, 0.85f)
+    // Parede oeste fechada ao redor das portas (sem frestas para o poco)
+    for (side in -1..1 step 2) {
+      drawPart(cubeMesh, cx - 1.52f, cy + 1.55f, 46f + side * 1.28f, 0f, 0f, 0f, 0.12f, 3.0f, 0.62f,
+        wall[0], wall[1], wall[2], MaterialKind.MATTE_PLASTER, 0f)
+    }
+    drawPart(cubeMesh, cx - 1.52f, cy + 2.96f, 46f, 0f, 0f, 0f, 0.12f, 0.28f, 3.15f,
+      wall[0], wall[1], wall[2], MaterialKind.MATTE_PLASTER, 0f)
+    // Luzes do poco passando na viagem (sensacao de subir/descer)
+    if (elev.phase == ElevatorPhase.MOVING) {
+      for (i in 0 until 4) {
+        val ly = cy + 0.35f + ((i * 0.85f - elev.rideOffsetY * 1.6f) % 3.4f + 3.4f) % 3.4f
+        if (ly > cy + 2.95f) continue
+        for (side in -1..1 step 2) {
+          drawPart(cubeMesh, cx - 1.44f, ly, 46f + side * 1.02f, 0f, 0f, 0f, 0.04f, 0.16f, 0.10f,
+            1.0f, 0.80f, 0.40f, MaterialKind.EMISSIVE_NEON, 0.8f)
+        }
+      }
+    }
     // Portas internas sincronizadas com as do hall
     doorPair(cx, elev.doorOpen, cy, xOff = -1.44f)
   }
@@ -1041,7 +1095,108 @@ class GhostCityRenderer(
     }
   }
 
+  /**
+   * Desenha personagem com esqueleto (2.3). Retorna false se o asset nao
+   * carregou ou estourou o teto por frame — chamador usa o procedural.
+   */
+  private fun renderSkinned(
+    id: String,
+    body: String,
+    skin: String,
+    tintR: Float, tintG: Float, tintB: Float,
+    x: Float, y: Float, z: Float,
+    yawDeg: Float,
+    scale: Float,
+    clip: String,
+    clipTime: Float,
+    loop: Boolean = true,
+    blendClip: String? = null,
+    blendTime: Float = 0f,
+    blendWeight: Float = 0f,
+    weapon: WeaponKind = WeaponKind.NONE,
+    always: Boolean = false,
+  ): Boolean {
+    val character = charBodies[body] ?: return false
+    if (!always && skinnedThisFrame >= 12) return false
+    var slot = charSlots[id]
+    if (slot == null || slot.body != body) {
+      slot?.mesh?.dispose()
+      slot = CharSlot(body, character.createInstance(), character.createDynamicMesh())
+      charSlots[id] = slot
+    }
+    val inst = slot.instance
+    inst.skinIndex = character.skinIndex(skin).coerceAtLeast(0)
+    inst.setTint(tintR, tintG, tintB)
+    val clipIdx = character.clipIndex(clip)
+    if (clipIdx < 0) return false
+    if (blendClip != null && blendWeight > 0f) {
+      val blendIdx = character.clipIndex(blendClip)
+      if (blendIdx >= 0) {
+        inst.poseBlend(clipIdx, clipTime, blendIdx, blendTime, blendWeight, loop)
+      } else {
+        inst.pose(clipIdx, clipTime, loop)
+      }
+    } else {
+      inst.pose(clipIdx, clipTime, loop)
+    }
+    slot.mesh.update(inst.vertices)
+    skinnedThisFrame++
+    GLES32.glUniform1i(activeUUseVertColor, 1)
+    GLES32.glDisable(GLES32.GL_CULL_FACE) // fonte doubleSided (cabelo/rosto)
+    drawPart(slot.mesh.gpuMesh, x, y, z, 0f, yawDeg, 0f, scale, scale, scale,
+      1f, 1f, 1f, MaterialKind.MATTE_PLASTER, 0f)
+    GLES32.glEnable(GLES32.GL_CULL_FACE)
+    GLES32.glUniform1i(activeUUseVertColor, 0)
+    if (weapon != WeaponKind.NONE) {
+      // Arma na mao direita (posicao do osso RightHand, orientacao do corpo)
+      inst.rightHandPosition(handPosTmp, 0)
+      val rad = yawDeg * (PI.toFloat() / 180f)
+      val sinY = sin(rad)
+      val cosY = cos(rad)
+      val hx = x + (handPosTmp[0] * cosY + handPosTmp[2] * sinY) * scale
+      val hy = y + handPosTmp[1] * scale
+      val hz = z + (-handPosTmp[0] * sinY + handPosTmp[2] * cosY) * scale
+      val gunLen = when (weapon) {
+        WeaponKind.PISTOL -> 0.34f
+        WeaponKind.SMG -> 0.55f
+        WeaponKind.SHOTGUN -> 0.82f
+        WeaponKind.RIFLE -> 0.92f
+        WeaponKind.NONE -> 0f
+      }
+      drawPart(cubeMesh, hx + sinY * gunLen * 0.42f, hy + 0.02f, hz + cosY * gunLen * 0.42f,
+        0f, yawDeg, 0f, 0.07f, 0.11f, gunLen, 0.12f, 0.12f, 0.14f, MaterialKind.CAR_METALLIC, 0f)
+      drawPart(cubeMesh, hx, hy - 0.09f, hz, 18f, yawDeg, 0f, 0.06f, 0.18f, 0.08f,
+        0.20f, 0.14f, 0.10f, MaterialKind.MATTE_PLASTER, 0f)
+    }
+    return true
+  }
+
   private fun renderProtagonist(p: PlayerState) {
+    val proceduralPose = p.posture == PlayerPosture.SWIMMING ||
+      p.posture == PlayerPosture.SITTING || p.posture == PlayerPosture.PRONE ||
+      p.posture == PlayerPosture.EATING
+    if (!proceduralPose && customPlayerGlb == null) {
+      val (clip, clipTime, loop) = when (p.posture) {
+        PlayerPosture.RUN -> Triple("run", p.animTime * 1.9f, true)
+        PlayerPosture.WALK -> Triple("walk", p.animTime * 1.6f, true)
+        PlayerPosture.CROUCH -> Triple("crouch", 10f, false)
+        PlayerPosture.JUMP -> Triple("jump", 0.25f, false)
+        else -> Triple("idle", p.animTime, true)
+      }
+      val aiming = p.weapon != WeaponKind.NONE &&
+        (p.shootTimer > 0f || p.posture == PlayerPosture.IDLE)
+      if (renderSkinned(
+          id = "player", body = "medium", skin = "criminal-masculine",
+          tintR = 0.82f, tintG = 0.82f, tintB = 0.88f,
+          x = p.position.x, y = p.position.y, z = p.position.z,
+          yawDeg = p.yawDeg, scale = 1.0f,
+          clip = clip, clipTime = clipTime, loop = loop,
+          blendClip = if (aiming) "shoot" else null,
+          blendTime = 0.53f, blendWeight = if (aiming) 0.72f else 0f,
+          weapon = p.weapon, always = true,
+        )
+      ) return
+    }
     if (customPlayerGlb != null) {
       val glb = customPlayerGlb!!
       drawPart(glb.mesh, p.position.x, p.position.y, p.position.z, 0f, p.yawDeg, 0f, 1f, 1f, 1f, glb.baseColor[0], glb.baseColor[1], glb.baseColor[2], MaterialKind.MATTE_PLASTER, 0f)
@@ -1085,7 +1240,9 @@ class GhostCityRenderer(
     }
     val rootY = when (p.posture) {
       PlayerPosture.PRONE -> p.position.y + 0.24f
-      PlayerPosture.SWIMMING -> p.position.y + 0.60f
+      // 2.3: raiz ABAIXO da superficie (position.y = surfaceY-0.30):
+      // so cabeca/ombros/braco da bracada ficam fora da agua
+      PlayerPosture.SWIMMING -> p.position.y - 0.22f
       else -> p.position.y
     }
 
@@ -1114,6 +1271,46 @@ class GhostCityRenderer(
 
   private fun renderNpc(npc: NpcState, simplifiedLod: Boolean) {
     val speedSq = npc.velocity.x * npc.velocity.x + npc.velocity.z * npc.velocity.z
+    if (!simplifiedLod) {
+      val speed = sqrt(speedSq)
+      val (clip, clipTime, loop) = when {
+        npc.mood == NpcMood.RAGDOLL -> Triple("death", (4.5f - npc.ragdollTimer).coerceAtLeast(0f), false)
+        npc.mood == NpcMood.SCARED -> Triple("run", npc.animTime * 1.9f, true)
+        speed > 3.2f -> Triple("run", npc.animTime * 1.9f, true)
+        speed > 0.25f -> Triple("walk", npc.animTime * 1.6f, true)
+        else -> Triple("idle", npc.animTime, true)
+      }
+      // Corpo/skin/tint por personagem: Crisalidas e Sexta com identidade propria
+      val (body, skin, tint) = when (npc.id) {
+        "npc_crisalida_max" -> Triple("feminine", "adventurer", floatArrayOf(1.12f, 0.95f, 0.55f))
+        "npc_crisalida_onix" -> Triple("feminine", "criminal-masculine", floatArrayOf(0.62f, 0.55f, 0.85f))
+        "npc_crisalida_safira" -> Triple("feminine", "skater-feminine", floatArrayOf(0.55f, 0.75f, 1.15f))
+        "npc_crisalida_rubi" -> Triple("feminine", "cyborg-feminine", floatArrayOf(1.10f, 0.50f, 0.55f))
+        "npc_crisalida_coral" -> Triple("feminine", "skater-feminine", floatArrayOf(1.10f, 0.72f, 0.62f))
+        "npc_sexta_feira" -> Triple("feminine", "criminal-masculine", floatArrayOf(0.58f, 0.36f, 0.42f))
+        else -> Triple(
+          if (npc.id.hashCode() % 2 == 0) "medium" else "feminine",
+          if (npc.id.hashCode() % 3 == 0) "adventurer" else "skater-masculine",
+          floatArrayOf(
+            (npc.shirtColor[0] * 1.5f).coerceIn(0.40f, 1.12f),
+            (npc.shirtColor[1] * 1.5f).coerceIn(0.40f, 1.12f),
+            (npc.shirtColor[2] * 1.5f).coerceIn(0.40f, 1.12f),
+          ),
+        )
+      }
+      val hostileAiming = npc.role == NpcRole.HOSTILE && npc.mood != NpcMood.RAGDOLL
+      if (renderSkinned(
+          id = npc.id, body = body, skin = skin,
+          tintR = tint[0], tintG = tint[1], tintB = tint[2],
+          x = npc.position.x, y = npc.position.y, z = npc.position.z,
+          yawDeg = npc.yawDeg, scale = 0.98f,
+          clip = clip, clipTime = clipTime, loop = loop,
+          blendClip = if (hostileAiming) "shoot" else null,
+          blendTime = 0.53f, blendWeight = if (hostileAiming) 0.78f else 0f,
+          weapon = if (hostileAiming) WeaponKind.PISTOL else WeaponKind.NONE,
+        )
+      ) return
+    }
     val legSwing = when {
       npc.mood == NpcMood.RAGDOLL -> sin(npc.animTime * 14f) * 40f
       speedSq > 0.04f -> sin(npc.animTime * (if (npc.mood == NpcMood.SCARED) 11f else 6.2f)) * 26f
@@ -1179,6 +1376,27 @@ class GhostCityRenderer(
       return
     }
 
+    if (!simplifiedLod && rp.posture != PlayerPosture.SWIMMING &&
+      rp.posture != PlayerPosture.SITTING && rp.posture != PlayerPosture.PRONE
+    ) {
+      val (clip, clipTime, loop) = when (rp.posture) {
+        PlayerPosture.RUN -> Triple("run", rp.animTime * 1.9f, true)
+        PlayerPosture.WALK -> Triple("walk", rp.animTime * 1.6f, true)
+        PlayerPosture.CROUCH -> Triple("crouch", 10f, false)
+        PlayerPosture.JUMP -> Triple("jump", 0.25f, false)
+        else -> Triple("idle", rp.animTime, true)
+      }
+      if (renderSkinned(
+          id = "remote_${rp.id}", body = "medium", skin = "skater-masculine",
+          tintR = (rp.shirtColorRgb[0] * 1.5f).coerceIn(0.40f, 1.12f),
+          tintG = (rp.shirtColorRgb[1] * 1.5f).coerceIn(0.40f, 1.12f),
+          tintB = (rp.shirtColorRgb[2] * 1.5f).coerceIn(0.40f, 1.12f),
+          x = rp.position.x, y = rp.position.y, z = rp.position.z,
+          yawDeg = rp.yawDeg, scale = 1.0f,
+          clip = clip, clipTime = clipTime, loop = loop,
+        )
+      ) return
+    }
     val speedFactor = when (rp.posture) {
       PlayerPosture.RUN -> 11f
       PlayerPosture.WALK -> 6.5f
@@ -1211,7 +1429,11 @@ class GhostCityRenderer(
       PlayerPosture.RUN -> 10f
       else -> 0f
     }
-    val rootY = if (rp.posture == PlayerPosture.PRONE) rp.position.y + 0.24f else rp.position.y
+    val rootY = when (rp.posture) {
+      PlayerPosture.PRONE -> rp.position.y + 0.24f
+      PlayerPosture.SWIMMING -> rp.position.y - 0.22f
+      else -> rp.position.y
+    }
 
     val isSitting = rp.posture == PlayerPosture.SITTING
     renderArticulatedHumanoid(
@@ -1333,7 +1555,9 @@ class GhostCityRenderer(
       val pzLocal = lz * cosP + dy * sinP
       val pyLocal = pivot + dy * cosP - lz * sinP
       val wx = px + lx * cosY + pzLocal * sinY
-      val wy = py + max(0.05f, pyLocal)
+      // Sem clamp acima da raiz quando o corpo esta deitado/nadando:
+      // o clamp antigo levantava o corpo inteiro sobre a agua (2.2)
+      val wy = py + if (bodyPitchDeg > 45f) pyLocal else max(0.05f, pyLocal)
       val wz = pz - lx * sinY + pzLocal * cosY
       drawPart(mesh, wx, wy, wz, rx, yawDeg, rz, sx, sy, sz, r, g, b, MaterialKind.MATTE_PLASTER, 0f)
     }
