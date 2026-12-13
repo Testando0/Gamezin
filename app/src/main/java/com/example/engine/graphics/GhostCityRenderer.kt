@@ -1281,12 +1281,13 @@ class GhostCityRenderer(
         p.yOffset = 0.18f; p.forwardOffset = -0.68f
       }
       PlayerPosture.DRIVING, PlayerPosture.PASSENGER -> {
-        // 2.7: pose sentada no carro (SkinnedCharacter.poseSeated via
+        // 2.7.1: pose sentada no carro (SkinnedCharacter.poseSeated via
         // seatedDriver no renderSkinned); estes valores sao o fallback
-        // de blend se o caminho sentado nao for usado.
+        // de blend se o caminho sentado nao for usado (crouch 1.0 igual
+        // ao poseSeated p/ o topo da cabeca nao subir).
         p.pitchDeg = 3f; p.forwardOffset = -0.02f
         p.blendClip = "crouch"; p.blendTime = 0.42f
-        p.blendWeight = 0.88f; p.loop = false; p.yOffset = 0f
+        p.blendWeight = 1.0f; p.loop = false; p.yOffset = 0f
       }
       else -> Unit // IDLE
     }
@@ -1571,7 +1572,7 @@ class GhostCityRenderer(
           skin = outfit.skin,
           tintR = outfit.tintR, tintG = outfit.tintG, tintB = outfit.tintB,
           x = px, y = py, z = pz,
-          yawDeg = p.yawDeg, scale = if (inVehicle) 0.92f else 1.0f,
+          yawDeg = p.yawDeg, scale = if (inVehicle) 0.85f else 1.0f, // 2.7.1: topo <=1.14 acima da raiz
           clip = pose.clip, clipTime = pose.clipTime, loop = pose.loop,
           blendClip = if (aiming) "shoot" else pose.blendClip,
           blendTime = if (aiming) 0.53f else pose.blendTime,
@@ -1658,6 +1659,7 @@ class GhostCityRenderer(
       simplifiedLod = false,
       isSitting = isSitting,
       weapon = if (inVehicle || p.posture == PlayerPosture.SITTING || p.posture == PlayerPosture.PRONE || p.posture == PlayerPosture.SWIMMING) WeaponKind.NONE else p.weapon,
+      sittingScale = if (inVehicle) 0.80f else 1.0f,
     )
   }
 
@@ -1722,8 +1724,9 @@ class GhostCityRenderer(
           tintR = tint[0], tintG = tint[1], tintB = tint[2],
           x = npc.position.x, y = npc.position.y, z = npc.position.z,
           yawDeg = npc.yawDeg,
+          // 2.7.1: 0.82 compensa a base ate 1.04 (max 0.85 efetivo)
           scale = (0.94f + ((npc.id.hashCode() and 0x7fffffff) % 5) * 0.025f) *
-            if (seatedInCar) 0.92f else 1.0f,
+            if (seatedInCar) 0.82f else 1.0f,
           clip = clip, clipTime = clipTime, loop = loop,
           blendClip = when {
             seatedInCar -> "crouch"
@@ -1732,7 +1735,7 @@ class GhostCityRenderer(
           },
           blendTime = if (seatedInCar) 0.42f else 0.53f,
           blendWeight = when {
-            seatedInCar -> 0.88f
+            seatedInCar -> 1.0f
             hostileAiming -> 0.78f
             else -> 0f
           },
@@ -1781,6 +1784,7 @@ class GhostCityRenderer(
       simplifiedLod = simplifiedLod,
       isSitting = seatedInCar,
       weapon = if (!seatedInCar && npc.aggroTimer > 0f && npc.mood != NpcMood.RAGDOLL) WeaponKind.PISTOL else WeaponKind.NONE,
+      sittingScale = if (seatedInCar) 0.80f else 1.0f,
     )
   }
 
@@ -1852,7 +1856,7 @@ class GhostCityRenderer(
           x = seatedPos?.x ?: rp.position.x,
           y = seatedPos?.y ?: rp.position.y,
           z = seatedPos?.z ?: rp.position.z,
-          yawDeg = rp.yawDeg, scale = if (seatedPos != null) 0.92f else 1.0f,
+          yawDeg = rp.yawDeg, scale = if (seatedPos != null) 0.85f else 1.0f,
           clip = pose.clip, clipTime = pose.clipTime, loop = pose.loop,
           blendClip = pose.blendClip, blendTime = pose.blendTime,
           blendWeight = pose.blendWeight,
@@ -1921,6 +1925,7 @@ class GhostCityRenderer(
       isHandsomeProtagonist = true,
       simplifiedLod = simplifiedLod,
       isSitting = isSitting,
+      sittingScale = if (seatedPos != null) 0.80f else 1.0f,
     )
   }
 
@@ -1933,7 +1938,7 @@ class GhostCityRenderer(
       val dz = npc.position.z - frame.cameraPos.z
       if (dx * dx + dz * dz > maxDistSq) continue
       val headY = npc.position.y + when {
-        npc.vehicleId != null -> 1.62f
+        npc.vehicleId != null -> 1.32f // 2.7.1: raiz = banco, topo ~1.14
         npc.mood == NpcMood.RAGDOLL -> 1.05f
         else -> 2.08f
       }
@@ -2005,6 +2010,9 @@ class GhostCityRenderer(
     simplifiedLod: Boolean,
     isSitting: Boolean = false,
     weapon: WeaponKind = WeaponKind.NONE,
+    // 2.7.1: encolhe o procedural sentado NO CARRO (topo 1.38*0.80 +
+    // idleBob 0.02 = 1.12 acima da raiz); banco de praca usa 1.0.
+    sittingScale: Float = 1.0f,
   ) {
     val rad = yawDeg * (PI.toFloat() / 180f)
     val sinY = sin(rad)
@@ -2016,11 +2024,14 @@ class GhostCityRenderer(
 
     fun drawPartLocal(
       mesh: GpuMesh,
-      lx: Float, ly: Float, lz: Float,
+      lx0: Float, ly0: Float, lz0: Float,
       rx: Float, rz: Float,
-      sx: Float, sy: Float, sz: Float,
+      sx0: Float, sy0: Float, sz0: Float,
       r: Float, g: Float, b: Float,
     ) {
+      val ss = if (isSitting) sittingScale else 1.0f
+      val lx = lx0 * ss; val ly = ly0 * ss; val lz = lz0 * ss
+      val sx = sx0 * ss; val sy = sy0 * ss; val sz = sz0 * ss
       val syVal = ly * heightScale + idleBob
       val dy = syVal - pivot
       val pzLocal = lz * cosP + dy * sinP

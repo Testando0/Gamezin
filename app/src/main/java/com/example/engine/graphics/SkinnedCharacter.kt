@@ -200,10 +200,13 @@ class SkinnedCharacter private constructor(
     }
 
     /**
-     * 2.7: pose sentada no carro. Base idle->crouch 0.88 (tronco baixo,
-     * cabeca abaixo do teto) + bracos puxados para a pose de mira
-     * (maos a frente/para baixo: motorista no volante, passageiro no
-     * colo), cotovelos para dentro — nada de mao/braco fora da porta.
+     * 2.7.1: pose sentada no carro. Base idle->crouch 1.0 (medido no
+     * asset: topo da cabeca medium 1.295 / small 1.332 acima da raiz,
+     * contra 1.338/1.366 do blend 0.88 da 2.7) + bracos puxados para a
+     * pose de mira (maos a frente/para baixo: motorista no volante,
+     * passageiro no colo), cotovelos para dentro — nada de mao/braco
+     * fora da porta. Com a escala sentada 0.85 do renderer o topo fica
+     * <=1.14 acima da raiz (ver VehicleSeats).
      */
     fun poseSeated(driver: Boolean, animTime: Float) {
       val idleIdx = clipIndex("idle")
@@ -211,7 +214,7 @@ class SkinnedCharacter private constructor(
       val shootIdx = clipIndex("shoot")
       sampleSide(idleIdx, animTime, true, localT, localR)
       sampleSide(crouchIdx, 0.42f, false, localT2, localR2)
-      val w = 0.88f
+      val w = 1.0f
       var i = 0
       while (i < localT.size) {
         localT[i] += (localT2[i] - localT[i]) * w

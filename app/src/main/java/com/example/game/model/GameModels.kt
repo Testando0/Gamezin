@@ -161,31 +161,48 @@ object VehicleSeats {
     val count = seatCount(kind)
     val s = seat.coerceIn(0, count - 1)
     // Cabine: frente/traseira/terceira fileira + altura do assento por tipo.
-    // 2.7: calibrado pela altura real de cada modelo (CarModelCatalog:
-    // teto = groundClearance + height) e pela pose sentada medida no
-    // asset (topo da cabeca 1.31 * escala 0.92 = 1.20 acima da raiz):
-    // seatY deixa o topo ~0.20 abaixo do teto e o lateral mantem
-    // ombro/mao (x max 0.38) dentro da largura (meia-largura 0.87-0.96).
-    // sedan/policia/suv/luxo teto 1.66 -> topo 1.44; esportivo 1.52 ->
-    // 1.32; corrida 1.06 (cockpit aberto) -> 0.92; van 1.73 -> 1.50;
-    // caminhao 1.66 -> 1.44; taxi 1.92 -> 1.52; entrega/bombeiro/
-    // ambulancia teto da cabine ~1.9 -> 1.54.
+    // 2.7.1 (forense nos assets .rgm.b64 + skinning replicado em Python):
+    // a calibracao da 2.7 usava a altura TOTAL do modelo (letreiro do taxi
+    // 1.92, giroflex da policia, caixa da ambulancia) e ignorava que a
+    // cabeca fica ~0.17 a frente da raiz (testa ate +0.42 sem escala):
+    // no caminhao (frontZ 0.72) a testa entrava no para-brisa (teto plano
+    // 1.66 so ate z~0.65, caindo p/ 1.37 em z=0.92). Agora frontZ/rearZ
+    // colocam a CABECA sob o teto plano medido triangulo a triangulo, e
+    // seatY usa o teto real da cabine no banco (taxi 1.68, policia 1.54,
+    // van 1.73 c/ degrau 1.66, esportivo 1.52, sedan/suv/caminhao 1.66).
+    // Pose sentada 2.7.1: crouch 1.0 + escala 0.85 (jogador/remoto) /
+    // 0.82x base (NPC) => topo da cabeca <= 1.15 acima da raiz em TODOS
+    // os corpos (pior: small 1.332*0.85=1.13 + pitch 3 graus; procedural
+    // 1.38*0.80+idleBob=1.12),
+    // >=0.15 abaixo do teto da cabine em todo banco usado. Lateral
+    // 0.30-0.32 mantem ombro/cabeca (x max ~0.53) dentro da borda do
+    // teto (~0.58) e cotovelo (~0.72) dentro da porta (meia-largura
+    // 0.87-0.96). Corrida e cockpit aberto: teto = halo 1.06 (race) /
+    // canopy ~1.06-1.21 (future); cabeca fica abaixo dele.
     val (frontZ, rearZ, thirdZ, seatY, lateral) = when (kind) {
-      VehicleKind.RACE, VehicleKind.RACE_FUTURE ->
-        SeatGeom(-0.02f, -0.85f, -1.55f, -0.28f, 0.26f)
+      VehicleKind.RACE ->
+        SeatGeom(-0.10f, -0.85f, -1.55f, -0.26f, 0.24f)
+      VehicleKind.RACE_FUTURE ->
+        SeatGeom(-0.12f, -0.85f, -1.55f, -0.28f, 0.24f)
       VehicleKind.SPORT_COUPE, VehicleKind.HATCHBACK ->
-        SeatGeom(0.18f, -0.72f, -1.45f, 0.12f, 0.32f)
-      VehicleKind.SUV, VehicleKind.LUXURY_SUV ->
-        SeatGeom(0.30f, -0.68f, -1.45f, 0.24f, 0.36f)
+        SeatGeom(0.00f, -0.72f, -1.45f, 0.16f, 0.30f)
+      VehicleKind.SUV ->
+        SeatGeom(0.05f, -0.70f, -1.45f, 0.30f, 0.32f)
+      VehicleKind.LUXURY_SUV ->
+        SeatGeom(0.10f, -0.70f, -1.45f, 0.30f, 0.32f)
       VehicleKind.VAN ->
-        SeatGeom(0.68f, -0.28f, -1.28f, 0.30f, 0.36f)
-      VehicleKind.DELIVERY, VehicleKind.AMBULANCE, VehicleKind.FIRETRUCK ->
-        SeatGeom(0.72f, -0.28f, -1.28f, 0.34f, 0.36f)
+        SeatGeom(0.45f, -0.35f, -1.15f, 0.36f, 0.32f)
+      VehicleKind.DELIVERY, VehicleKind.AMBULANCE ->
+        SeatGeom(0.35f, -0.35f, -1.25f, 0.40f, 0.32f)
+      VehicleKind.FIRETRUCK ->
+        SeatGeom(0.45f, -0.35f, -1.25f, 0.42f, 0.32f)
       VehicleKind.TRUCK ->
-        SeatGeom(0.72f, -0.30f, -1.30f, 0.24f, 0.36f)
+        SeatGeom(0.18f, -0.30f, -1.30f, 0.28f, 0.32f)
       VehicleKind.TAXI_SEDAN ->
-        SeatGeom(0.26f, -0.78f, -1.50f, 0.32f, 0.34f)
-      else -> SeatGeom(0.22f, -0.78f, -1.50f, 0.24f, 0.34f)
+        SeatGeom(0.00f, -0.72f, -1.50f, 0.30f, 0.32f)
+      VehicleKind.POLICE ->
+        SeatGeom(0.00f, -0.72f, -1.50f, 0.20f, 0.32f)
+      else -> SeatGeom(0.00f, -0.72f, -1.50f, 0.28f, 0.32f)
     }
     return when {
       count == 3 -> when (s) { // caminhao: banco corrido da cabine
