@@ -132,5 +132,14 @@ object ModelCatalog {
     "sub-house-k.rgm" to floatArrayOf(-3.740f, 0.000f, -4.180f, 3.740f, 9.240f, 4.180f),
     "sub-tree-large.rgm" to floatArrayOf(-0.900f, 0.000f, -0.900f, 0.900f, 6.150f, 0.900f),
     "sub-tree-small.rgm" to floatArrayOf(-0.900f, 0.000f, -0.900f, 0.900f, 4.500f, 0.900f),
+    "car-suv-luxury-body.rgm" to floatArrayOf(-0.960f, 0.000f, -2.300f, 0.960f, 1.504f, 2.300f),
+    "car-suv-luxury-wheel-left.rgm" to floatArrayOf(-0.064f, -0.384f, -0.384f, 0.384f, 0.384f, 0.384f),
+    "car-suv-luxury-wheel-right.rgm" to floatArrayOf(-0.384f, -0.384f, -0.384f, 0.064f, 0.384f, 0.384f),
+    "car-race-body.rgm" to floatArrayOf(-0.870f, 0.000f, -2.250f, 0.870f, 0.917f, 2.250f),
+    "car-race-wheel-left.rgm" to floatArrayOf(-0.000f, -0.435f, -0.435f, 0.435f, 0.435f, 0.435f),
+    "car-race-wheel-right.rgm" to floatArrayOf(-0.435f, -0.435f, -0.435f, 0.000f, 0.435f, 0.435f),
+    "car-race-future-body.rgm" to floatArrayOf(-0.870f, 0.000f, -2.300f, 0.870f, 0.917f, 2.300f),
+    "car-race-future-wheel-left.rgm" to floatArrayOf(-0.000f, -0.435f, -0.435f, 0.435f, 0.435f, 0.435f),
+    "car-race-future-wheel-right.rgm" to floatArrayOf(-0.435f, -0.435f, -0.435f, 0.000f, 0.435f, 0.435f),
   )
 }

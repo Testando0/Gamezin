@@ -2,6 +2,7 @@ package com.example.game.world
 
 import com.example.engine.math.AABB
 import com.example.engine.math.Vec3
+import com.example.game.model.HouseDef
 import com.example.game.model.InteractPoint
 import com.example.game.model.MaterialKind
 import com.example.game.model.NpcRole
@@ -34,6 +35,8 @@ class GhostCityWorld {
   // REDGOV 2.2: zonas nadaveis (lago + rios)
   val waterZones = ArrayList<WaterZone>()
   val extraNpcs = ArrayList<NpcState>()
+  // REDGOV 2.4: casas a venda (placa/porta/cama/garagem em FunctionalCity.kt)
+  val houses = ArrayList<HouseDef>()
 
   // Monument & Fountain transform centers
   val monumentCenter = Vec3(0f, 0f, -8.5f)
@@ -49,6 +52,7 @@ class GhostCityWorld {
     buildGreaterRedland()
     buildRedlandInteriors()
     buildCountryExpansion()
+    buildFunctionalCity()
   }
 
   /** Registra um modelo .rgm e seu colisor AABB exato (yaw multiplo de 90). */
@@ -1153,11 +1157,10 @@ class GhostCityWorld {
 
     // 3 Shop Attendant NPCs behind their counters
     for (shop in shops) {
-      val faceYaw = when (shop.id) {
-        "shop_acai" -> 90f
-        "shop_restaurante_sabor" -> 270f
-        "shop_vila_aurora" -> 180f
-        "shop_porto_alto" -> 270f
+      val faceYaw = when {
+        shop.clerkPosition.x < shop.doorPosition.x - 2f -> 90f
+        shop.clerkPosition.x > shop.doorPosition.x + 2f -> 270f
+        shop.clerkPosition.z > shop.doorPosition.z + 2f -> 180f
         else -> 0f
       }
       val shirt = when (shop.category) {
@@ -1165,6 +1168,16 @@ class GhostCityWorld {
         ShopCategory.MARKET -> floatArrayOf(0.18f, 0.62f, 0.46f)
         ShopCategory.DRINKS -> floatArrayOf(0.68f, 0.24f, 0.72f)
         ShopCategory.WEAPONS -> floatArrayOf(0.16f, 0.20f, 0.16f)
+        ShopCategory.CLOTHES -> floatArrayOf(0.92f, 0.36f, 0.62f)
+        ShopCategory.CARS -> floatArrayOf(0.95f, 0.72f, 0.20f)
+        ShopCategory.HOUSES -> floatArrayOf(0.12f, 0.55f, 0.58f)
+        ShopCategory.BANK -> floatArrayOf(0.18f, 0.38f, 0.78f)
+        ShopCategory.HEALTH -> floatArrayOf(0.20f, 0.62f, 0.34f)
+        ShopCategory.EDUCATION -> floatArrayOf(0.24f, 0.48f, 0.30f)
+        ShopCategory.HOTEL -> floatArrayOf(0.48f, 0.30f, 0.72f)
+        ShopCategory.FUEL -> floatArrayOf(0.94f, 0.52f, 0.18f)
+        ShopCategory.REPAIR -> floatArrayOf(0.42f, 0.44f, 0.48f)
+        ShopCategory.POLICE -> floatArrayOf(0.14f, 0.20f, 0.46f)
       }
       list += NpcState(
         id = "clerk_${shop.id}",

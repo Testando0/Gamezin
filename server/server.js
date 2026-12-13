@@ -13,6 +13,10 @@
  *   cliente -> {type:"state"|"chat"|"horn", ...}  (repassado para a sala)
  *   cliente -> {type:"ping", ts}  servidor -> {type:"pong", ts, onlineCount}
  *   servidor -> {type:"join"|"leave", id, username} para os outros da sala
+ *   voz P2P (WebRTC): cliente -> {type:"voice_offer"|"voice_answer"|
+ *     "voice_ice"|"voice_join"|"voice_leave", to, ...} repassado SO para o
+ *     peer "to" da mesma sala, com "from" reescrito pelo servidor. O audio
+ *     nunca passa pelo servidor: e peer-to-peer entre os celulares.
  */
 const http = require('http');
 const crypto = require('crypto');
@@ -20,6 +24,8 @@ const crypto = require('crypto');
 const PORT = process.env.PORT || 10000;
 const MAX_PLAYERS_PER_ROOM = 20;
 const MAX_MESSAGE_BYTES = 64 * 1024;
+const MAX_VOICE_MESSAGE_BYTES = 32 * 1024; // SDP/ICE cabem folgados
+const VOICE_TYPES = new Set(['voice_offer', 'voice_answer', 'voice_ice', 'voice_join', 'voice_leave']);
 
 /** @type {Map<string, Set<object>>} codigo -> clientes */
 const rooms = new Map();
@@ -118,6 +124,25 @@ function handleMessage(client, text) {
 
   if (msg.type === 'ping') {
     sendJson(client, { type: 'pong', ts: msg.ts || 0, onlineCount: roomCount(client.room) });
+    return;
+  }
+
+  if (VOICE_TYPES.has(msg.type)) {
+    // Sinalizacao WebRTC direcionada: so entrega para o peer "to" se ele
+    // estiver na MESMA sala; "from" e sempre o id real de quem enviou
+    // (cliente nao consegue se passar por outro). Sem "to" valido, descarta.
+    if (text.length > MAX_VOICE_MESSAGE_BYTES) return;
+    const to = String(msg.to || '').slice(0, 64);
+    if (!to || to === client.id) return;
+    const set = rooms.get(client.room);
+    if (!set) return;
+    for (const other of set) {
+      if (other !== client && other.id === to) {
+        const out = Object.assign({}, msg, { from: client.id, to });
+        sendJson(other, out);
+        return;
+      }
+    }
     return;
   }
 

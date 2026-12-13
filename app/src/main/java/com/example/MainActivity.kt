@@ -1,6 +1,11 @@
 package com.example
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Bundle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -45,6 +50,7 @@ class MainActivity : ComponentActivity() {
     enableEdgeToEdge()
 
     gameViewModel.bindPreferences(getPreferences(MODE_PRIVATE))
+    gameViewModel.simulation.attachVoiceContext(applicationContext)
 
     val am = getSystemService(ACTIVITY_SERVICE) as? android.app.ActivityManager
     if (am != null) {
@@ -65,6 +71,31 @@ class MainActivity : ComponentActivity() {
         val lastRoom by gameViewModel.lastRoom.collectAsStateWithLifecycle()
         var showCover by remember { mutableStateOf(true) }
 
+        // Voz por proximidade (2.5): mic so liga com permissao; negar nao
+        // quebra nada (continua ouvindo quem esta perto).
+        val micPermissionLauncher = rememberLauncherForActivityResult(
+          ActivityResultContracts.RequestPermission()
+        ) { granted ->
+          if (granted) {
+            gameViewModel.simulation.setVoiceMic(true)
+          } else {
+            gameViewModel.simulation.onVoicePermissionDenied()
+          }
+        }
+        val onToggleVoiceMic: () -> Unit = {
+          if (gameViewModel.simulation.isVoiceMicOn()) {
+            gameViewModel.simulation.setVoiceMic(false)
+          } else if (
+            ContextCompat.checkSelfPermission(
+              context, Manifest.permission.RECORD_AUDIO,
+            ) == PackageManager.PERMISSION_GRANTED
+          ) {
+            gameViewModel.simulation.setVoiceMic(true)
+          } else {
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+          }
+        }
+
         val glSurfaceView = remember {
           GhostCitySurfaceView(context, gameViewModel.world, gameViewModel.simulation)
         }
@@ -73,7 +104,11 @@ class MainActivity : ComponentActivity() {
           val observer = LifecycleEventObserver { _, event ->
             when (event) {
               Lifecycle.Event.ON_RESUME -> glSurfaceView.onResume()
-              Lifecycle.Event.ON_PAUSE -> glSurfaceView.onPause()
+              Lifecycle.Event.ON_PAUSE -> {
+                glSurfaceView.onPause()
+                gameViewModel.simulation.shutdownVoice() // 2.5: libera mic em background
+                gameViewModel.saveGame() // 2.4: salva ao sair/minimizar
+              }
               else -> Unit
             }
           }
@@ -111,6 +146,7 @@ class MainActivity : ComponentActivity() {
             onOpenMultiplayer = { gameViewModel.openModal(ActiveModal.MULTIPLAYER) },
             onOpenChat = { gameViewModel.openModal(ActiveModal.CHAT) },
             onCameraDrag = gameViewModel.simulation::orbitCamera,
+            onToggleVoiceMic = onToggleVoiceMic,
           )
 
           if (hud.elevatorPanelOpen) {
@@ -126,6 +162,12 @@ class MainActivity : ComponentActivity() {
               shop = shop,
               playerCash = hud.cash,
               playerHunger = hud.hunger,
+              bankBalance = hud.bankBalance,
+              outfitId = hud.outfitId,
+              weaponSkinId = gameViewModel.simulation.currentWeaponSkinId(),
+              ownedHouseId = gameViewModel.simulation.currentOwnedHouseId(),
+              ownedCarIds = gameViewModel.simulation.ownedCarCatalogIdSet(),
+              skillLevel = gameViewModel.simulation.currentSkillLevel(),
               onBuy = gameViewModel::buyItem,
               onDismiss = gameViewModel::closeShop,
             )

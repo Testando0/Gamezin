@@ -44,6 +44,12 @@ data class PlayerState(
   val weapon: WeaponKind = WeaponKind.NONE,
   val ammo: Int = 0,
   val shootTimer: Float = 0f,
+  // 2.4: economia/posse persistentes
+  val bankBalance: Int = 0,
+  val outfitId: String = "casual",
+  val weaponSkinId: String = "padrao",
+  val ownedHouseId: String? = null,
+  val skillLevel: Int = 0,
 )
 
 enum class WeaponKind(
@@ -72,6 +78,9 @@ enum class VehicleKind {
   DELIVERY,
   TRUCK,
   FIRETRUCK,
+  LUXURY_SUV,
+  RACE,
+  RACE_FUTURE,
 }
 
 data class VehicleState(
@@ -97,6 +106,12 @@ data class VehicleState(
   val sunkTimer: Float = 0f,
   val homePosition: Vec3 = position,
   val homeYawDeg: Float = yawDeg,
+  // 2.4: combustivel, posse e nitro
+  val fuel: Float = 100f,
+  val ownedByPlayer: Boolean = false,
+  val catalogId: String? = null,
+  val nitro: Float = 100f,
+  val damage: Float = 0f,
 ) {
   override fun equals(other: Any?): Boolean {
     if (this === other) return true
@@ -164,6 +179,22 @@ enum class ShopCategory {
   MARKET,
   DRINKS,
   WEAPONS,
+  CLOTHES,
+  CARS,
+  HOUSES,
+  BANK,
+  HEALTH,
+  EDUCATION,
+  HOTEL,
+  FUEL,
+  REPAIR,
+  POLICE,
+}
+
+/** Acao especial de um item de loja/servico (2.4). */
+enum class ShopAction {
+  NONE, HEAL, COURSE, HOTEL_SLEEP, BANK_DEPOSIT, BANK_WITHDRAW,
+  FUEL, REPAIR, CLOTHES, CAR, HOUSE, WEAPON_SKIN, FINE,
 }
 
 data class ShopItem(
@@ -176,6 +207,9 @@ data class ShopItem(
   val isDrink: Boolean = false,
   val weapon: WeaponKind = WeaponKind.NONE,
   val ammoPack: Int = 0,
+  val action: ShopAction = ShopAction.NONE,
+  val targetId: String = "",
+  val amount: Int = 0,
 )
 
 data class ShopDefinition(
@@ -211,6 +245,9 @@ enum class InteractKind {
   JOB_DESK,
   SLEEP_BED,
   EAT_TABLE,
+  DOOR,
+  HOUSE_SIGN,
+  GARAGE,
 }
 
 /** Ponto de interacao do mundo (elevador, emprego, cama, mesa). */
@@ -220,6 +257,7 @@ data class InteractPoint(
   val kind: InteractKind,
   val position: Vec3,
   val radius: Float = 2.6f,
+  val targetId: String = "",
 )
 
 enum class MaterialKind(val shaderId: Int) {
@@ -263,6 +301,8 @@ data class RemotePlayerState(
   val shirtColorRgb: FloatArray = floatArrayOf(0.24f, 0.56f, 0.86f),
   val lastChatMessage: String? = null,
   val chatTimer: Float = 0f,
+  /** Falando no chat de voz por proximidade agora (2.5). */
+  val isSpeaking: Boolean = false,
 ) {
   override fun equals(other: Any?): Boolean {
     if (this === other) return true
@@ -286,6 +326,7 @@ data class ProjectedNametag(
   val normX: Float,
   val normY: Float,
   val isHostile: Boolean = false,
+  val isSpeaking: Boolean = false,
 )
 
 /** Rastro visual de um tiro (linha emissiva curta entre atirador e alvo). */
@@ -336,6 +377,19 @@ data class HudSnapshot(
   val weaponName: String = "Sem arma",
   val ammo: Int = 0,
   val hasWeapon: Boolean = false,
+  // 2.4
+  val bankBalance: Int = 0,
+  val outfitId: String = "casual",
+  val ownedHouseName: String? = null,
+  val vehicleFuel: Float = 100f,
+  val vehicleNitro: Float = 100f,
+  val vehicleDamage: Float = 0f,
+  val isSportsCar: Boolean = false,
+  // 2.5: chat de voz por proximidade
+  val voiceMicOn: Boolean = false,
+  val voiceNearbyCount: Int = 0,
+  val voiceConnectedCount: Int = 0,
+  val voiceUnavailable: Boolean = false,
 )
 
 data class MinimapMarker(
@@ -351,6 +405,9 @@ enum class MarkerKind {
   MONUMENT,
   REMOTE_PLAYER,
   CITY,
+  HOUSE,
+  HOME,
+  DEALERSHIP,
 }
 
 /** Fases da maquina de estados do elevador do Residencial Redland (2.2). */
@@ -402,3 +459,58 @@ object ElevatorLayout {
     else -> "${floor}º andar"
   }
 }
+
+/** Roupa comprável (2.4): skin+tint do modelo skinned do jogador. */
+data class OutfitDef(
+  val id: String, val name: String, val price: Int,
+  val skin: String, val tintR: Float, val tintG: Float, val tintB: Float,
+)
+object OutfitCatalog {
+  val all = listOf(
+    OutfitDef("casual", "Casual Preto", 0, "criminal-masculine", 0.82f, 0.82f, 0.88f),
+    OutfitDef("esportivo", "Esportivo Neon", 450, "skater-masculine", 0.55f, 1.10f, 0.75f),
+    OutfitDef("praia", "Praia Tropical", 600, "skater-masculine", 1.15f, 0.85f, 0.45f),
+    OutfitDef("terno", "Terno Executivo", 1800, "criminal-masculine", 0.45f, 0.48f, 0.62f),
+    OutfitDef("policial", "Uniforme Policial", 1200, "adventurer", 0.45f, 0.60f, 1.05f),
+    OutfitDef("luxo", "Luxo Dourado", 3500, "cyborg-feminine", 1.25f, 1.02f, 0.45f),
+  )
+  fun byId(id: String): OutfitDef = all.firstOrNull { it.id == id } ?: all[0]
+}
+
+/** Skin de arma comprável (2.4). */
+data class WeaponSkinDef(
+  val id: String, val name: String, val price: Int,
+  val r: Float, val g: Float, val b: Float, val emissive: Float = 0f,
+)
+object WeaponSkinCatalog {
+  val all = listOf(
+    WeaponSkinDef("padrao", "Padrão Grafite", 0, 0.12f, 0.12f, 0.14f),
+    WeaponSkinDef("dourada", "Dourada Real", 2500, 0.95f, 0.72f, 0.20f, 0.25f),
+    WeaponSkinDef("neon", "Neon Rosa", 1500, 1.0f, 0.25f, 0.75f, 0.85f),
+    WeaponSkinDef("camuflada", "Camuflada Militar", 900, 0.30f, 0.42f, 0.24f),
+    WeaponSkinDef("gelo", "Gelo Cristal", 1800, 0.55f, 0.85f, 1.0f, 0.45f),
+  )
+  fun byId(id: String): WeaponSkinDef = all.firstOrNull { it.id == id } ?: all[0]
+}
+
+/** Carro do catalogo RedMotors Luxo (2.4). */
+data class CarCatalogDef(
+  val id: String, val name: String, val kind: VehicleKind,
+  val price: Int, val topSpeedKmh: Int, val luxury: Boolean,
+)
+object CarCatalog {
+  val all = listOf(
+    CarCatalogDef("hatch_esportivo", "Hatch Esportivo R", VehicleKind.HATCHBACK, 12000, 180, false),
+    CarCatalogDef("sedan_esportivo", "Sedan Esportivo GT", VehicleKind.SPORT_COUPE, 22000, 220, true),
+    CarCatalogDef("suv_luxo", "SUV Luxo Platinum", VehicleKind.LUXURY_SUV, 38000, 200, true),
+    CarCatalogDef("corrida", "Corrida RedF1", VehicleKind.RACE, 55000, 300, true),
+    CarCatalogDef("corrida_futuro", "Corrida Futuro X", VehicleKind.RACE_FUTURE, 80000, 330, true),
+  )
+  fun byId(id: String): CarCatalogDef? = all.firstOrNull { it.id == id }
+}
+
+/** Casa a venda (2.4). door = porta, bed = cama, garage = vaga. */
+data class HouseDef(
+  val id: String, val name: String, val city: String, val price: Int,
+  val door: Vec3, val bed: Vec3, val garage: Vec3,
+)

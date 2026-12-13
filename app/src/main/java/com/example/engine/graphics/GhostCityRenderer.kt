@@ -16,6 +16,7 @@ import com.example.game.model.MaterialKind
 import com.example.game.model.NpcMood
 import com.example.game.model.NpcRole
 import com.example.game.model.NpcState
+import com.example.game.model.OutfitCatalog
 import com.example.game.model.PlayerPosture
 import com.example.game.model.PlayerState
 import com.example.game.model.ProjectedNametag
@@ -23,6 +24,8 @@ import com.example.game.model.RemotePlayerState
 import com.example.game.model.VehicleKind
 import com.example.game.model.VehicleState
 import com.example.game.model.WeaponKind
+import com.example.game.model.WeaponSkinCatalog
+import com.example.game.model.WeaponSkinDef
 import com.example.game.simulation.GameSimulation
 import com.example.game.model.ElevatorLayout
 import com.example.game.model.ElevatorPhase
@@ -977,6 +980,9 @@ class GhostCityRenderer(
       VehicleKind.DELIVERY -> "delivery"
       VehicleKind.TRUCK -> "truck"
       VehicleKind.FIRETRUCK -> "firetruck"
+      VehicleKind.LUXURY_SUV -> "suv-luxury"
+      VehicleKind.RACE -> "race"
+      VehicleKind.RACE_FUTURE -> "race-future"
     }
     val car = carMeshes[carKey]
     if (car != null) {
@@ -1023,6 +1029,87 @@ class GhostCityRenderer(
           val topY = spec.groundClearance + spec.height + 0.08f
           lightPart(0f, topY, -0.1f, 0.62f, 0.18f, 1.0f, 0.85f, 0.25f, 0.65f)
         }
+        // 2.4: halo dos farois + faixa de lanterna nos modelos novos
+        val glowR = if (v.kind == VehicleKind.RACE_FUTURE) 0.55f else 1.0f
+        val glowG = if (v.kind == VehicleKind.RACE_FUTURE) 0.90f else 0.92f
+        for (side in -1..1 step 2) {
+          drawPart(sphereMesh,
+            v.position.x + side * 0.58f * cosW + (frontZ + 0.62f) * sinW,
+            v.position.y + 0.60f,
+            v.position.z - side * 0.58f * sinW + (frontZ + 0.62f) * cosW,
+            0f, v.yawDeg, 0f, 0.58f, 0.34f, 1.55f,
+            glowR, glowG, 0.72f, MaterialKind.EMISSIVE_NEON, 0.16f)
+        }
+        if (v.kind == VehicleKind.LUXURY_SUV || v.kind == VehicleKind.RACE ||
+          v.kind == VehicleKind.RACE_FUTURE
+        ) {
+          lightPart(0f, 0.66f, -frontZ - 0.01f, 1.25f, 0.09f, 1.0f, 0.14f, 0.14f, 0.95f)
+          lightPart(0f, 0.64f, frontZ + 0.01f, 1.15f, 0.07f, glowR, glowG, 0.85f, 0.80f)
+        }
+        if (v.kind == VehicleKind.RACE_FUTURE) {
+          // Underglow neon
+          drawPart(cubeMesh, v.position.x, v.position.y + 0.07f, v.position.z,
+            0f, v.yawDeg, 0f, spec.width * 0.92f, 0.05f, spec.length * 0.92f,
+            0.15f, 0.85f, 1.0f, MaterialKind.EMISSIVE_NEON, 0.55f)
+        }
+      }
+      // 2.4: chama de nitro. O renderer nao sabe se o nitro esta ativo
+      // (VehicleState.nitro e o tanque), entao: esportivo rapido com o
+      // tanque ja consumido (<99) ou velocidade muito alta = boost.
+      val sportsKind = v.kind == VehicleKind.SPORT_COUPE ||
+        v.kind == VehicleKind.HATCHBACK || v.kind == VehicleKind.LUXURY_SUV ||
+        v.kind == VehicleKind.RACE || v.kind == VehicleKind.RACE_FUTURE
+      val speedAbs = abs(v.speed)
+      if (sportsKind && speedAbs > 13f && (v.nitro < 99f || speedAbs > 24f) &&
+        !v.engineDead && v.sinkDepth < 0.1f
+      ) {
+        val intensity = ((speedAbs - 13f) / 16f).coerceIn(0.30f, 1.25f)
+        val exhaustX = when (v.kind) {
+          VehicleKind.RACE -> 0.22f
+          VehicleKind.RACE_FUTURE -> 0.30f
+          VehicleKind.LUXURY_SUV -> 0.62f
+          else -> 0.55f
+        }
+        val rearZ = -spec.length * 0.5f
+        for (side in -1..1 step 2) {
+          val flicker = 0.85f + 0.30f * sin(frameTimeSec * 43f + side * 1.7f)
+          val flameLen = (0.85f + intensity * 0.9f) * flicker
+          val ex = v.position.x + side * exhaustX * cosW + rearZ * sinW
+          val ez = v.position.z - side * exhaustX * sinW + rearZ * cosW
+          // Cone externo azul + nucleo branco-ciano + particulas atras
+          drawPart(cylinderMesh,
+            ex - sinW * flameLen * 0.42f, v.position.y + 0.32f,
+            ez - cosW * flameLen * 0.42f,
+            90f, v.yawDeg, 0f, 0.20f * intensity + 0.08f, flameLen, 0.20f * intensity + 0.08f,
+            0.20f, 0.55f, 1.0f, MaterialKind.EMISSIVE_NEON, 1.15f)
+          drawPart(cylinderMesh,
+            ex - sinW * flameLen * 0.30f, v.position.y + 0.32f,
+            ez - cosW * flameLen * 0.30f,
+            90f, v.yawDeg, 0f, 0.10f * intensity + 0.04f, flameLen * 0.72f, 0.10f * intensity + 0.04f,
+            0.85f, 0.97f, 1.0f, MaterialKind.EMISSIVE_NEON, 1.5f)
+          for (i in 0 until 3) {
+            val back = flameLen * (0.75f + i * 0.38f) +
+              0.22f * ((frameTimeSec * 3.1f + i * 0.37f) % 1f)
+            val puff = (0.16f + i * 0.09f) * intensity
+            drawPart(sphereMesh, ex - sinW * back, v.position.y + 0.32f + i * 0.05f,
+              ez - cosW * back, 0f, v.yawDeg, 0f, puff, puff * 0.8f, puff * 1.7f,
+              0.35f, 0.65f, 1.0f, MaterialKind.EMISSIVE_NEON, 0.65f - i * 0.16f)
+          }
+        }
+      }
+      // 2.4: fumaca de dano alto saindo do capo
+      if (v.damage > 55f && !v.engineDead) {
+        val hoodZ = spec.length * 0.30f
+        for (i in 0 until 3) {
+          val rise = (frameTimeSec * 0.55f + i * 0.34f) % 1f
+          val puff = 0.28f + rise * 0.55f
+          drawPart(sphereMesh,
+            v.position.x + hoodZ * sinW + sin(frameTimeSec * 2f + i * 2.1f) * 0.12f,
+            v.position.y + spec.groundClearance + spec.height * 0.72f + rise * 1.15f,
+            v.position.z + hoodZ * cosW,
+            0f, v.yawDeg, 0f, puff, puff * 0.85f, puff,
+            0.32f, 0.32f, 0.34f, MaterialKind.MATTE_PLASTER, 0f)
+        }
       }
       return
     }
@@ -1065,7 +1152,10 @@ class GhostCityRenderer(
     carPart(0.97f, 0.72f, 0.1f, 0.04f, 0.06f, 2.5f, darkTrim[0], darkTrim[1], darkTrim[2], MaterialKind.MATTE_PLASTER) // friso dir
     carPart(-0.97f, 0.30f, 0f, 0.05f, 0.18f, 2.7f, darkTrim[0], darkTrim[1], darkTrim[2], MaterialKind.MATTE_PLASTER) // saia lateral
     carPart(0.97f, 0.30f, 0f, 0.05f, 0.18f, 2.7f, darkTrim[0], darkTrim[1], darkTrim[2], MaterialKind.MATTE_PLASTER)
-    if (v.kind == com.example.game.model.VehicleKind.SPORT_COUPE) {
+    if (v.kind == com.example.game.model.VehicleKind.SPORT_COUPE ||
+      v.kind == com.example.game.model.VehicleKind.RACE ||
+      v.kind == com.example.game.model.VehicleKind.RACE_FUTURE
+    ) {
       carPart(0f, 1.02f, -1.95f, 1.70f, 0.08f, 0.42f, darkTrim[0], darkTrim[1], darkTrim[2], MaterialKind.CAR_METALLIC) // aerofolio
       carPart(-0.65f, 0.88f, -1.95f, 0.10f, 0.24f, 0.30f, darkTrim[0], darkTrim[1], darkTrim[2], MaterialKind.MATTE_PLASTER)
       carPart(0.65f, 0.88f, -1.95f, 0.10f, 0.24f, 0.30f, darkTrim[0], darkTrim[1], darkTrim[2], MaterialKind.MATTE_PLASTER)
@@ -1095,9 +1185,117 @@ class GhostCityRenderer(
     }
   }
 
+  /** Pose skinned resolvida de uma postura (2.4). Reusado, sem alocacao. */
+  private class CharPose {
+    var clip = "idle"
+    var clipTime = 0f
+    var loop = true
+    var blendClip: String? = null
+    var blendTime = 0f
+    var blendWeight = 0f
+    var pitchDeg = 0f
+    var rollDeg = 0f
+    var yOffset = 0f
+    var forwardOffset = 0f
+  }
+
+  private val poseTmp = CharPose()
+  private val npcBodies = arrayOf("medium", "feminine", "small", "large")
+  private val npcSkins = arrayOf(
+    "adventurer", "criminal-masculine", "skater-masculine",
+    "skater-feminine", "cyborg-feminine",
+  )
+  private val clerkUniforms = arrayOf(
+    floatArrayOf(1.05f, 1.05f, 1.08f), // branco
+    floatArrayOf(0.55f, 0.72f, 1.10f), // azul
+    floatArrayOf(0.60f, 1.02f, 0.72f), // verde
+    floatArrayOf(1.08f, 0.72f, 0.55f), // laranja
+    floatArrayOf(0.72f, 0.60f, 1.05f), // roxo
+  )
+  private val basisTmp = FloatArray(9)
+  private val gunBasisTmp = FloatArray(9)
+
   /**
-   * Desenha personagem com esqueleto (2.3). Retorna false se o asset nao
+   * Clipes/transform de cada postura (2.4) — NENHUMA postura usa o boneco
+   * procedural quando o asset skinned carrega. Medido no asset medium
+   * (altura 1.75, quadril idle 0.54, crouch final quadril 0.32/topo 1.36,
+   * death cai para tras com cabeca em z=-1.26):
+   * - PRONE: corpo pitch 80 (cabeca a frente, +Z), walk+punch = engatinhar;
+   *   raiz recuada -0.72 p/ o corpo centrar na posicao, y+0.26 (barriga no chao).
+   * - SWIMMING: pitch 76, walk (pernada) + attack (bracada); position.y ja e
+   *   surfaceY-0.30, y+0.18 deixa cabeca/ombros fora e tronco na superficie.
+   * - SITTING: idle->crouch 0.75 (quadril 0.37) + y+0.14 = quadril 0.51 sobre
+   *   o assento do banco (topo 0.52); comendo troca p/ crouch+punch.
+   * - EATING: idle+attack, comida na mao (holdFood no chamador).
+   */
+  private fun fillPosturePose(
+    posture: PlayerPosture,
+    animTime: Float,
+    eating: Boolean,
+  ): CharPose {
+    val p = poseTmp
+    p.clip = "idle"; p.clipTime = animTime; p.loop = true
+    p.blendClip = null; p.blendTime = 0f; p.blendWeight = 0f
+    p.pitchDeg = 0f; p.rollDeg = 0f; p.yOffset = 0f; p.forwardOffset = 0f
+    when (posture) {
+      PlayerPosture.RUN -> { p.clip = "run"; p.clipTime = animTime * 1.9f }
+      PlayerPosture.WALK -> { p.clip = "walk"; p.clipTime = animTime * 1.6f }
+      PlayerPosture.CROUCH -> { p.clip = "crouch"; p.clipTime = 10f; p.loop = false }
+      PlayerPosture.JUMP -> { p.clip = "jump"; p.clipTime = 0.25f; p.loop = false }
+      PlayerPosture.EATING -> {
+        p.blendClip = "attack"; p.blendTime = animTime * 1.15f
+        p.blendWeight = 0.48f; p.pitchDeg = 3f
+      }
+      PlayerPosture.SITTING -> {
+        p.pitchDeg = 4f; p.forwardOffset = -0.08f
+        if (eating) {
+          p.clip = "crouch"; p.clipTime = 0.40f
+          p.blendClip = "punch"; p.blendTime = animTime * 1.25f
+          p.blendWeight = 0.42f; p.yOffset = 0.12f
+        } else {
+          p.blendClip = "crouch"; p.blendTime = 0.42f
+          p.blendWeight = 0.75f; p.loop = false; p.yOffset = 0.14f
+        }
+      }
+      PlayerPosture.PRONE -> {
+        p.clip = "walk"; p.clipTime = animTime * 1.15f
+        p.blendClip = "punch"; p.blendTime = animTime * 1.15f + 0.2f
+        p.blendWeight = 0.38f
+        p.pitchDeg = 80f; p.rollDeg = sin(animTime * 7f) * 5f
+        p.yOffset = 0.26f; p.forwardOffset = -0.72f
+      }
+      PlayerPosture.SWIMMING -> {
+        p.clip = "walk"; p.clipTime = animTime * 1.5f
+        p.blendClip = "attack"; p.blendTime = animTime * 1.5f
+        p.blendWeight = 0.50f
+        p.pitchDeg = 76f + sin(animTime * 3.2f) * 3f
+        p.rollDeg = sin(animTime * 2.6f) * 7f
+        p.yOffset = 0.18f; p.forwardOffset = -0.68f
+      }
+      else -> Unit // IDLE / DRIVING
+    }
+    return p
+  }
+
+  /** Base ortonormal (colunas X/Y/Z) da rotacao Y*X*Z do Mat4.trs. */
+  private fun fillBasis(yawDeg: Float, pitchDeg: Float, rollDeg: Float, out: FloatArray) {
+    val ry = yawDeg * (PI.toFloat() / 180f)
+    val rx = pitchDeg * (PI.toFloat() / 180f)
+    val rz = rollDeg * (PI.toFloat() / 180f)
+    val cy = cos(ry); val sy = sin(ry)
+    val cx = cos(rx); val sx = sin(rx)
+    val cz = cos(rz); val sz = sin(rz)
+    out[0] = cy * cz + sy * sx * sz; out[1] = cx * sz; out[2] = -sy * cz + cy * sx * sz
+    out[3] = -cy * sz + sy * sx * cz; out[4] = cx * cz; out[5] = sy * sz + cy * sx * cz
+    out[6] = sy * cx; out[7] = -sx; out[8] = cy * cx
+  }
+
+  /**
+   * Desenha personagem com esqueleto (2.3/2.4). Retorna false se o asset nao
    * carregou ou estourou o teto por frame — chamador usa o procedural.
+   * pitch/roll/yOffset/forwardOffset inclinam o corpo inteiro (deitado,
+   * nadando); a arma acompanha a mao direita com base propria
+   * (weaponPitchDeg permite arma horizontal com o corpo deitado).
    */
   private fun renderSkinned(
     id: String,
@@ -1115,6 +1313,14 @@ class GhostCityRenderer(
     blendWeight: Float = 0f,
     weapon: WeaponKind = WeaponKind.NONE,
     always: Boolean = false,
+    pitchDeg: Float = 0f,
+    rollDeg: Float = 0f,
+    yOffset: Float = 0f,
+    forwardOffset: Float = 0f,
+    weaponSkin: WeaponSkinDef? = null,
+    weaponKick: Float = 0f,
+    weaponPitchDeg: Float? = null,
+    holdFood: Boolean = false,
   ): Boolean {
     val character = charBodies[body] ?: return false
     if (!always && skinnedThisFrame >= 12) return false
@@ -1141,59 +1347,221 @@ class GhostCityRenderer(
     }
     slot.mesh.update(inst.vertices)
     skinnedThisFrame++
+    val radYaw = yawDeg * (PI.toFloat() / 180f)
+    val ox = x + sin(radYaw) * forwardOffset
+    val oy = y + yOffset
+    val oz = z + cos(radYaw) * forwardOffset
     GLES32.glUniform1i(activeUUseVertColor, 1)
     GLES32.glDisable(GLES32.GL_CULL_FACE) // fonte doubleSided (cabelo/rosto)
-    drawPart(slot.mesh.gpuMesh, x, y, z, 0f, yawDeg, 0f, scale, scale, scale,
+    drawPart(slot.mesh.gpuMesh, ox, oy, oz, pitchDeg, yawDeg, rollDeg, scale, scale, scale,
       1f, 1f, 1f, MaterialKind.MATTE_PLASTER, 0f)
     GLES32.glEnable(GLES32.GL_CULL_FACE)
     GLES32.glUniform1i(activeUUseVertColor, 0)
-    if (weapon != WeaponKind.NONE) {
-      // Arma na mao direita (posicao do osso RightHand, orientacao do corpo)
-      inst.rightHandPosition(handPosTmp, 0)
-      val rad = yawDeg * (PI.toFloat() / 180f)
-      val sinY = sin(rad)
-      val cosY = cos(rad)
-      val hx = x + (handPosTmp[0] * cosY + handPosTmp[2] * sinY) * scale
-      val hy = y + handPosTmp[1] * scale
-      val hz = z + (-handPosTmp[0] * sinY + handPosTmp[2] * cosY) * scale
-      val gunLen = when (weapon) {
-        WeaponKind.PISTOL -> 0.34f
-        WeaponKind.SMG -> 0.55f
-        WeaponKind.SHOTGUN -> 0.82f
-        WeaponKind.RIFLE -> 0.92f
-        WeaponKind.NONE -> 0f
+    if (weapon == WeaponKind.NONE && !holdFood) return true
+
+    // Mao direita no mundo: osso (espaco do personagem) * base do corpo
+    inst.rightHandPosition(handPosTmp, 0)
+    fillBasis(yawDeg, pitchDeg, rollDeg, basisTmp)
+    val hx = ox + (basisTmp[0] * handPosTmp[0] + basisTmp[3] * handPosTmp[1] +
+      basisTmp[6] * handPosTmp[2]) * scale
+    val hy = oy + (basisTmp[1] * handPosTmp[0] + basisTmp[4] * handPosTmp[1] +
+      basisTmp[7] * handPosTmp[2]) * scale
+    val hz = oz + (basisTmp[2] * handPosTmp[0] + basisTmp[5] * handPosTmp[1] +
+      basisTmp[8] * handPosTmp[2]) * scale
+
+    if (holdFood) {
+      // Lanche na mao: pao, recheio e pao (esferas achatadas + caixa)
+      fun foodPart(ly: Float, sy: Float, r: Float, g: Float, b: Float) {
+        drawPart(sphereMesh,
+          hx + (basisTmp[3] * ly + basisTmp[6] * 0.05f) * scale,
+          hy + (basisTmp[4] * ly + basisTmp[7] * 0.05f) * scale,
+          hz + (basisTmp[5] * ly + basisTmp[8] * 0.05f) * scale,
+          pitchDeg, yawDeg, rollDeg, 0.17f, sy, 0.17f,
+          r, g, b, MaterialKind.MATTE_PLASTER, 0f)
       }
-      drawPart(cubeMesh, hx + sinY * gunLen * 0.42f, hy + 0.02f, hz + cosY * gunLen * 0.42f,
-        0f, yawDeg, 0f, 0.07f, 0.11f, gunLen, 0.12f, 0.12f, 0.14f, MaterialKind.CAR_METALLIC, 0f)
-      drawPart(cubeMesh, hx, hy - 0.09f, hz, 18f, yawDeg, 0f, 0.06f, 0.18f, 0.08f,
-        0.20f, 0.14f, 0.10f, MaterialKind.MATTE_PLASTER, 0f)
+      foodPart(0.035f, 0.07f, 0.92f, 0.72f, 0.42f)
+      foodPart(0.075f, 0.045f, 0.42f, 0.24f, 0.14f)
+      foodPart(0.115f, 0.08f, 0.96f, 0.78f, 0.48f)
+    }
+    if (weapon == WeaponKind.NONE) return true
+
+    // ---- Arma detalhada na mao (2.4): receptor, cano, carregador, mira,
+    // coronha nas longas, cores da skin, recuo + clarão no tiro.
+    val skinDef = weaponSkin ?: WeaponSkinCatalog.byId("padrao")
+    val kick = weaponKick.coerceIn(0f, 1f)
+    val gunPitch = weaponPitchDeg ?: pitchDeg
+    fillBasis(yawDeg, gunPitch, rollDeg, gunBasisTmp)
+    val mr = skinDef.r; val mg = skinDef.g; val mb = skinDef.b
+    val emissive = skinDef.emissive
+    val darkR = mr * 0.42f; val darkG = mg * 0.42f; val darkB = mb * 0.42f
+    // Peca no espaco da arma: origem na empunhadura, +Z cano, +Y cima.
+    // Recuo desloca p/ tras/cima e levanta a boca do cano.
+    fun gunPart(
+      lx: Float, ly: Float, lz: Float,
+      sx: Float, sy: Float, sz: Float,
+      r: Float, g: Float, b: Float,
+      mat: MaterialKind = MaterialKind.CAR_METALLIC,
+      glow: Float = 0f,
+      pitchExtra: Float = 0f,
+    ) {
+      val px = lx
+      val py = ly + 0.035f * kick
+      val pz = lz - 0.07f * kick
+      drawPart(cubeMesh,
+        hx + (gunBasisTmp[0] * px + gunBasisTmp[3] * py + gunBasisTmp[6] * pz) * scale,
+        hy + (gunBasisTmp[1] * px + gunBasisTmp[4] * py + gunBasisTmp[7] * pz) * scale,
+        hz + (gunBasisTmp[2] * px + gunBasisTmp[5] * py + gunBasisTmp[8] * pz) * scale,
+        gunPitch + pitchExtra - 13f * kick, yawDeg, rollDeg, sx, sy, sz,
+        r, g, b, mat, glow)
+    }
+    val gripR = 0.16f; val gripG = 0.11f; val gripB = 0.08f
+    val woodR = 0.42f; val woodG = 0.27f; val woodB = 0.15f
+    val muzzleZ: Float
+    val muzzleY: Float
+    when (weapon) {
+      WeaponKind.PISTOL -> {
+        muzzleZ = 0.34f; muzzleY = 0.045f
+        gunPart(0f, 0.045f, 0.13f, 0.055f, 0.075f, 0.30f, mr, mg, mb, glow = emissive * 0.5f) // ferrolho
+        gunPart(0f, -0.005f, 0.10f, 0.050f, 0.050f, 0.24f, darkR, darkG, darkB) // armacao
+        gunPart(0f, 0.045f, 0.295f, 0.040f, 0.050f, 0.06f, darkR, darkG, darkB) // boca
+        gunPart(0f, -0.10f, -0.015f, 0.055f, 0.17f, 0.075f, gripR, gripG, gripB,
+          MaterialKind.MATTE_PLASTER, pitchExtra = 16f) // empunhadura
+        gunPart(0f, -0.195f, -0.040f, 0.060f, 0.030f, 0.085f, darkR, darkG, darkB,
+          pitchExtra = 16f) // base do carregador
+        gunPart(0f, -0.055f, 0.07f, 0.020f, 0.050f, 0.09f, darkR, darkG, darkB) // guarda-mato
+        gunPart(0f, 0.095f, -0.01f, 0.040f, 0.030f, 0.03f, darkR, darkG, darkB) // alcinha
+        gunPart(0f, 0.095f, 0.26f, 0.015f, 0.035f, 0.02f, darkR, darkG, darkB) // massa
+        for (side in -1..1 step 2) {
+          gunPart(side * 0.030f, 0.045f, 0.13f, 0.008f, 0.020f, 0.22f, mr, mg, mb,
+            MaterialKind.EMISSIVE_NEON, glow = emissive) // filete da skin
+        }
+      }
+      WeaponKind.SMG -> {
+        muzzleZ = 0.68f; muzzleY = 0.045f
+        gunPart(0f, 0.03f, 0.16f, 0.070f, 0.11f, 0.42f, mr, mg, mb, glow = emissive * 0.5f) // receptor
+        gunPart(0f, 0.03f, 0.43f, 0.065f, 0.09f, 0.18f, darkR, darkG, darkB) // guarda-mao
+        gunPart(0f, 0.045f, 0.57f, 0.035f, 0.035f, 0.14f, darkR, darkG, darkB) // cano
+        gunPart(0f, 0.045f, 0.65f, 0.055f, 0.055f, 0.06f, mr, mg, mb, glow = emissive * 0.5f) // freio de boca
+        gunPart(0f, -0.11f, 0.20f, 0.055f, 0.20f, 0.08f, darkR, darkG, darkB, pitchExtra = 10f) // carregador
+        gunPart(0f, -0.205f, 0.245f, 0.050f, 0.12f, 0.07f, darkR, darkG, darkB, pitchExtra = 22f)
+        gunPart(0f, -0.09f, 0.02f, 0.055f, 0.16f, 0.07f, gripR, gripG, gripB,
+          MaterialKind.MATTE_PLASTER, pitchExtra = 18f)
+        gunPart(0f, 0.02f, -0.14f, 0.050f, 0.09f, 0.20f, darkR, darkG, darkB) // coronha
+        gunPart(0f, 0.0f, -0.26f, 0.055f, 0.15f, 0.04f, gripR, gripG, gripB, MaterialKind.MATTE_PLASTER)
+        gunPart(0f, 0.115f, 0.18f, 0.040f, 0.05f, 0.10f, darkR, darkG, darkB) // mira
+        gunPart(0f, 0.115f, 0.235f, 0.030f, 0.035f, 0.01f, 0.4f, 0.9f, 1.0f,
+          MaterialKind.EMISSIVE_NEON, glow = 0.8f) // lente
+        for (side in -1..1 step 2) {
+          gunPart(side * 0.038f, 0.03f, 0.16f, 0.008f, 0.025f, 0.34f, mr, mg, mb,
+            MaterialKind.EMISSIVE_NEON, glow = emissive)
+        }
+      }
+      WeaponKind.SHOTGUN -> {
+        muzzleZ = 0.86f; muzzleY = 0.065f
+        gunPart(0f, 0.03f, 0.14f, 0.075f, 0.12f, 0.34f, mr, mg, mb, glow = emissive * 0.5f) // receptor
+        gunPart(0f, 0.065f, 0.54f, 0.045f, 0.045f, 0.52f, darkR, darkG, darkB) // cano
+        gunPart(0f, 0.005f, 0.50f, 0.040f, 0.040f, 0.44f, darkR, darkG, darkB) // tubo
+        gunPart(0f, 0.0f, 0.42f, 0.070f, 0.075f, 0.20f, woodR, woodG, woodB,
+          MaterialKind.MATTE_PLASTER) // telha (pump)
+        gunPart(0f, 0.065f, 0.815f, 0.055f, 0.055f, 0.07f, mr, mg, mb, glow = emissive * 0.5f) // boca
+        gunPart(0f, -0.01f, -0.17f, 0.060f, 0.13f, 0.30f, woodR, woodG, woodB,
+          MaterialKind.MATTE_PLASTER, pitchExtra = -5f) // coronha
+        gunPart(0f, -0.035f, -0.34f, 0.065f, 0.18f, 0.04f, gripR, gripG, gripB,
+          MaterialKind.MATTE_PLASTER) // soleira
+        gunPart(0f, -0.085f, 0.0f, 0.055f, 0.15f, 0.07f, gripR, gripG, gripB,
+          MaterialKind.MATTE_PLASTER, pitchExtra = 20f)
+        gunPart(0f, 0.10f, 0.76f, 0.015f, 0.03f, 0.02f, 1.0f, 0.8f, 0.3f,
+          MaterialKind.EMISSIVE_NEON, glow = 0.4f) // grao de mira
+        gunPart(0f, -0.055f, 0.16f, 0.045f, 0.05f, 0.09f, 0.75f, 0.18f, 0.14f,
+          MaterialKind.MATTE_PLASTER) // janela de ejecao/cartucho
+      }
+      else -> { // RIFLE
+        muzzleZ = 0.92f; muzzleY = 0.05f
+        gunPart(0f, 0.035f, 0.18f, 0.070f, 0.115f, 0.44f, mr, mg, mb, glow = emissive * 0.5f) // receptor
+        gunPart(0f, 0.04f, 0.52f, 0.065f, 0.085f, 0.30f, darkR, darkG, darkB) // guarda-mao
+        gunPart(0f, 0.05f, 0.74f, 0.035f, 0.035f, 0.22f, darkR, darkG, darkB) // cano
+        gunPart(0f, 0.05f, 0.87f, 0.055f, 0.055f, 0.09f, mr, mg, mb, glow = emissive * 0.5f) // freio de boca
+        gunPart(0f, -0.12f, 0.24f, 0.055f, 0.22f, 0.085f, darkR, darkG, darkB, pitchExtra = 12f) // carregador
+        gunPart(0f, -0.235f, 0.275f, 0.060f, 0.035f, 0.095f, mr, mg, mb,
+          glow = emissive * 0.5f, pitchExtra = 12f) // base do carregador
+        gunPart(0f, -0.09f, 0.02f, 0.055f, 0.16f, 0.07f, gripR, gripG, gripB,
+          MaterialKind.MATTE_PLASTER, pitchExtra = 18f)
+        gunPart(0f, 0.015f, -0.17f, 0.055f, 0.10f, 0.26f, darkR, darkG, darkB) // coronha
+        gunPart(0f, -0.01f, -0.32f, 0.060f, 0.17f, 0.045f, gripR, gripG, gripB, MaterialKind.MATTE_PLASTER)
+        gunPart(0f, 0.125f, 0.22f, 0.045f, 0.06f, 0.14f, darkR, darkG, darkB) // luneta
+        gunPart(0f, 0.125f, 0.295f, 0.032f, 0.038f, 0.01f, 0.4f, 0.9f, 1.0f,
+          MaterialKind.EMISSIVE_NEON, glow = 0.9f) // lente
+        gunPart(0f, 0.105f, 0.64f, 0.015f, 0.045f, 0.02f, darkR, darkG, darkB) // massa
+        for (side in -1..1 step 2) {
+          gunPart(side * 0.036f, 0.04f, 0.52f, 0.008f, 0.022f, 0.24f, mr, mg, mb,
+            MaterialKind.EMISSIVE_NEON, glow = emissive)
+        }
+      }
+    }
+    if (kick > 0.22f) {
+      // Clarão do disparo: nucleo + lingua de fogo + espinhos laterais
+      val fz = muzzleZ + 0.10f * kick
+      fun flashPart(lx: Float, ly: Float, lz: Float, sx: Float, sy: Float, sz: Float,
+        r: Float, g: Float, b: Float, glow: Float, rollExtra: Float = 0f) {
+        drawPart(sphereMesh,
+          hx + (gunBasisTmp[0] * lx + gunBasisTmp[3] * ly + gunBasisTmp[6] * lz) * scale,
+          hy + (gunBasisTmp[1] * lx + gunBasisTmp[4] * ly + gunBasisTmp[7] * lz) * scale,
+          hz + (gunBasisTmp[2] * lx + gunBasisTmp[5] * ly + gunBasisTmp[8] * lz) * scale,
+          gunPitch - 13f * kick, yawDeg, rollDeg + rollExtra, sx, sy, sz,
+          r, g, b, MaterialKind.EMISSIVE_NEON, glow)
+      }
+      flashPart(0f, muzzleY + 0.03f * kick, fz, 0.15f * kick, 0.15f * kick, 0.20f * kick,
+        1.0f, 0.95f, 0.75f, 1.7f)
+      flashPart(0f, muzzleY + 0.03f * kick, fz + 0.16f * kick,
+        0.10f * kick, 0.10f * kick, 0.36f * kick, 1.0f, 0.55f, 0.15f, 1.35f)
+      flashPart(0f, muzzleY + 0.03f * kick, fz + 0.05f * kick,
+        0.34f * kick, 0.06f * kick, 0.16f * kick, 1.0f, 0.70f, 0.25f, 1.2f, rollExtra = 32f)
+      flashPart(0f, muzzleY + 0.03f * kick, fz + 0.05f * kick,
+        0.06f * kick, 0.34f * kick, 0.16f * kick, 1.0f, 0.70f, 0.25f, 1.2f, rollExtra = -32f)
     }
     return true
   }
 
   private fun renderProtagonist(p: PlayerState) {
-    val proceduralPose = p.posture == PlayerPosture.SWIMMING ||
-      p.posture == PlayerPosture.SITTING || p.posture == PlayerPosture.PRONE ||
-      p.posture == PlayerPosture.EATING
-    if (!proceduralPose && customPlayerGlb == null) {
-      val (clip, clipTime, loop) = when (p.posture) {
-        PlayerPosture.RUN -> Triple("run", p.animTime * 1.9f, true)
-        PlayerPosture.WALK -> Triple("walk", p.animTime * 1.6f, true)
-        PlayerPosture.CROUCH -> Triple("crouch", 10f, false)
-        PlayerPosture.JUMP -> Triple("jump", 0.25f, false)
-        else -> Triple("idle", p.animTime, true)
-      }
-      val aiming = p.weapon != WeaponKind.NONE &&
+    // 2.4: skinned em TODA postura (deitado/nadando/sentado/comendo
+    // inclusos); procedural so se o asset falhar.
+    if (customPlayerGlb == null) {
+      val eating = p.posture == PlayerPosture.EATING ||
+        (p.posture == PlayerPosture.SITTING && p.eatingTimer > 0f)
+      val pose = fillPosturePose(p.posture, p.animTime, eating)
+      val outfit = OutfitCatalog.byId(p.outfitId)
+      val weaponVisible = p.weapon != WeaponKind.NONE &&
+        p.posture != PlayerPosture.SWIMMING && p.posture != PlayerPosture.SITTING &&
+        p.posture != PlayerPosture.EATING
+      val aiming = weaponVisible && p.posture != PlayerPosture.PRONE &&
         (p.shootTimer > 0f || p.posture == PlayerPosture.IDLE)
+      // shootTimer = cooldown que decresce de fireIntervalSec: o tiro foi
+      // ha (intervalo - shootTimer); recuo/clarão so nos primeiros 90ms.
+      // Tiro seco poe 0.3 > intervalo de algumas armas -> sem clarão.
+      val sinceShot = p.weapon.fireIntervalSec - p.shootTimer
+      val kick = if (weaponVisible && p.shootTimer > 0f && sinceShot >= 0f) {
+        (1f - sinceShot / 0.09f).coerceIn(0f, 1f)
+      } else 0f
       if (renderSkinned(
-          id = "player", body = "medium", skin = "criminal-masculine",
-          tintR = 0.82f, tintG = 0.82f, tintB = 0.88f,
+          id = "player",
+          body = if (outfit.skin.contains("feminine")) "feminine" else "medium",
+          skin = outfit.skin,
+          tintR = outfit.tintR, tintG = outfit.tintG, tintB = outfit.tintB,
           x = p.position.x, y = p.position.y, z = p.position.z,
           yawDeg = p.yawDeg, scale = 1.0f,
-          clip = clip, clipTime = clipTime, loop = loop,
-          blendClip = if (aiming) "shoot" else null,
-          blendTime = 0.53f, blendWeight = if (aiming) 0.72f else 0f,
-          weapon = p.weapon, always = true,
+          clip = pose.clip, clipTime = pose.clipTime, loop = pose.loop,
+          blendClip = if (aiming) "shoot" else pose.blendClip,
+          blendTime = if (aiming) 0.53f else pose.blendTime,
+          blendWeight = if (aiming) 0.72f else pose.blendWeight,
+          weapon = if (weaponVisible) p.weapon else WeaponKind.NONE,
+          always = true,
+          pitchDeg = pose.pitchDeg, rollDeg = pose.rollDeg,
+          yOffset = pose.yOffset, forwardOffset = pose.forwardOffset,
+          weaponSkin = WeaponSkinCatalog.byId(p.weaponSkinId),
+          weaponKick = kick,
+          // Deitado: arma horizontal mesmo com o corpo a 80 graus
+          weaponPitchDeg = if (p.posture == PlayerPosture.PRONE) 6f else null,
+          holdFood = eating,
         )
       ) return
     }
@@ -1288,26 +1656,52 @@ class GhostCityRenderer(
         "npc_crisalida_rubi" -> Triple("feminine", "cyborg-feminine", floatArrayOf(1.10f, 0.50f, 0.55f))
         "npc_crisalida_coral" -> Triple("feminine", "skater-feminine", floatArrayOf(1.10f, 0.72f, 0.62f))
         "npc_sexta_feira" -> Triple("feminine", "criminal-masculine", floatArrayOf(0.58f, 0.36f, 0.42f))
-        else -> Triple(
-          if (npc.id.hashCode() % 2 == 0) "medium" else "feminine",
-          if (npc.id.hashCode() % 3 == 0) "adventurer" else "skater-masculine",
-          floatArrayOf(
-            (npc.shirtColor[0] * 1.5f).coerceIn(0.40f, 1.12f),
-            (npc.shirtColor[1] * 1.5f).coerceIn(0.40f, 1.12f),
-            (npc.shirtColor[2] * 1.5f).coerceIn(0.40f, 1.12f),
-          ),
-        )
+        else -> {
+          // 2.4: variedade por hash estavel — corpo, skin e tint proprios;
+          // atendentes com uniforme (tint claro/azulado por loja)
+          val h = npc.id.hashCode() and 0x7fffffff
+          if (npc.role == NpcRole.CLERK) {
+            val shopH = (npc.shopId?.hashCode() ?: h) and 0x7fffffff
+            Triple(npcBodies[h % npcBodies.size], npcSkins[shopH % npcSkins.size],
+              clerkUniforms[shopH % clerkUniforms.size])
+          } else {
+            Triple(
+              npcBodies[h % npcBodies.size],
+              npcSkins[(h / 7) % npcSkins.size],
+              floatArrayOf(
+                (npc.shirtColor[0] * 1.5f).coerceIn(0.40f, 1.12f),
+                (npc.shirtColor[1] * 1.5f).coerceIn(0.40f, 1.12f),
+                (npc.shirtColor[2] * 1.5f).coerceIn(0.40f, 1.12f),
+              ),
+            )
+          }
+        }
       }
       val hostileAiming = npc.role == NpcRole.HOSTILE && npc.mood != NpcMood.RAGDOLL
+      // Ragdoll: o clipe death termina com o corpo p/ tras (cabeca z=-1.26);
+      // avanca a raiz conforme a queda p/ o corpo centrar na posicao.
+      val fallProgress = if (npc.mood == NpcMood.RAGDOLL) {
+        (clipTime / 0.73f).coerceIn(0f, 1f)
+      } else 0f
+      // Sexta: attackCooldown e posto em 0.70/0.85 ao atirar e decresce;
+      // clarão/recuo enquanto ele esta no topo da faixa.
+      val npcKick = if (hostileAiming) {
+        ((npc.attackCooldown - 0.64f) / 0.12f).coerceIn(0f, 1f)
+      } else 0f
       if (renderSkinned(
           id = npc.id, body = body, skin = skin,
           tintR = tint[0], tintG = tint[1], tintB = tint[2],
           x = npc.position.x, y = npc.position.y, z = npc.position.z,
-          yawDeg = npc.yawDeg, scale = 0.98f,
+          yawDeg = npc.yawDeg,
+          scale = 0.94f + ((npc.id.hashCode() and 0x7fffffff) % 5) * 0.025f,
           clip = clip, clipTime = clipTime, loop = loop,
           blendClip = if (hostileAiming) "shoot" else null,
           blendTime = 0.53f, blendWeight = if (hostileAiming) 0.78f else 0f,
           weapon = if (hostileAiming) WeaponKind.PISTOL else WeaponKind.NONE,
+          yOffset = 0.05f * fallProgress,
+          forwardOffset = 0.60f * fallProgress,
+          weaponSkin = WeaponSkinDef("sexta", "Sexta", 0, 0.30f, 0.10f, 0.14f, 0.35f),
+          weaponKick = npcKick,
         )
       ) return
     }
@@ -1376,24 +1770,27 @@ class GhostCityRenderer(
       return
     }
 
-    if (!simplifiedLod && rp.posture != PlayerPosture.SWIMMING &&
-      rp.posture != PlayerPosture.SITTING && rp.posture != PlayerPosture.PRONE
-    ) {
-      val (clip, clipTime, loop) = when (rp.posture) {
-        PlayerPosture.RUN -> Triple("run", rp.animTime * 1.9f, true)
-        PlayerPosture.WALK -> Triple("walk", rp.animTime * 1.6f, true)
-        PlayerPosture.CROUCH -> Triple("crouch", 10f, false)
-        PlayerPosture.JUMP -> Triple("jump", 0.25f, false)
-        else -> Triple("idle", rp.animTime, true)
-      }
+    // 2.4: skinned em toda postura (deitado/nadando/sentado/comendo);
+    // procedural so no LOD simplificado longe ou se o asset falhar.
+    if (!simplifiedLod) {
+      val eating = rp.posture == PlayerPosture.EATING
+      val pose = fillPosturePose(rp.posture, rp.animTime, eating)
+      val h = rp.id.hashCode() and 0x7fffffff
       if (renderSkinned(
-          id = "remote_${rp.id}", body = "medium", skin = "skater-masculine",
+          id = "remote_${rp.id}",
+          body = npcBodies[h % npcBodies.size],
+          skin = npcSkins[(h / 7) % npcSkins.size],
           tintR = (rp.shirtColorRgb[0] * 1.5f).coerceIn(0.40f, 1.12f),
           tintG = (rp.shirtColorRgb[1] * 1.5f).coerceIn(0.40f, 1.12f),
           tintB = (rp.shirtColorRgb[2] * 1.5f).coerceIn(0.40f, 1.12f),
           x = rp.position.x, y = rp.position.y, z = rp.position.z,
           yawDeg = rp.yawDeg, scale = 1.0f,
-          clip = clip, clipTime = clipTime, loop = loop,
+          clip = pose.clip, clipTime = pose.clipTime, loop = pose.loop,
+          blendClip = pose.blendClip, blendTime = pose.blendTime,
+          blendWeight = pose.blendWeight,
+          pitchDeg = pose.pitchDeg, rollDeg = pose.rollDeg,
+          yOffset = pose.yOffset, forwardOffset = pose.forwardOffset,
+          holdFood = eating,
         )
       ) return
     }
@@ -1511,6 +1908,7 @@ class GhostCityRenderer(
         chatMessage = rp.lastChatMessage,
         normX = ndcX * 0.5f + 0.5f,
         normY = 0.5f - ndcY * 0.5f,
+        isSpeaking = rp.isSpeaking,
       )
     }
     simulation.updateProjectedNametags(out)

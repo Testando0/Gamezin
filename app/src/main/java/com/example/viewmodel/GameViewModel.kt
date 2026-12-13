@@ -29,6 +29,14 @@ class GameViewModel : ViewModel() {
   companion object {
     private const val KEY_USERNAME = "redgov_username"
     private const val KEY_LAST_ROOM = "redgov_last_room"
+    // 2.4: save do jogo = mapa da simulacao gravado com este prefixo
+    // (redgov_save_cash, redgov_save_bank, redgov_save_ownedCars, ...)
+    private const val SAVE_PREFIX = "redgov_save_"
+    private val SAVE_KEYS = listOf(
+      "cash", "bank", "outfit", "weaponSkin", "ownedHouse", "skill",
+      "ownedCars", "posX", "posY", "posZ", "yaw",
+      "health", "hunger", "weapon", "ammo", "wanted",
+    )
   }
 
   val world = GhostCityWorld()
@@ -64,6 +72,26 @@ class GameViewModel : ViewModel() {
     if (!savedRoom.isNullOrBlank() && savedRoom.all { it.isDigit() }) {
       _lastRoom.value = savedRoom
     }
+
+    // 2.4: restaura dinheiro/banco/roupa/casa/carros/posicao e liga o
+    // salvamento automatico (compra, sono, salario chamam onPersist).
+    if (sharedPrefs.contains(SAVE_PREFIX + "cash")) {
+      val saved = SAVE_KEYS.mapNotNull { key ->
+        sharedPrefs.getString(SAVE_PREFIX + key, null)?.let { key to it }
+      }.toMap()
+      simulation.loadState(saved)
+    }
+    simulation.onPersist = { saveGame() }
+  }
+
+  /** Grava o estado atual da simulacao nas SharedPreferences. */
+  fun saveGame() {
+    val target = prefs ?: return
+    val editor = target.edit()
+    for ((key, value) in simulation.saveState()) {
+      editor.putString(SAVE_PREFIX + key, value)
+    }
+    editor.apply()
   }
 
   fun openModal(modal: ActiveModal) {
@@ -80,6 +108,7 @@ class GameViewModel : ViewModel() {
     _activeModal.value = ActiveModal.NONE
     simulation.closeShop()
     simulation.setPaused(false)
+    saveGame()
   }
 
   fun saveUsername(rawName: String) {
@@ -124,6 +153,7 @@ class GameViewModel : ViewModel() {
   }
 
   override fun onCleared() {
+    saveGame()
     super.onCleared()
     simulation.disconnectMultiplayer()
   }

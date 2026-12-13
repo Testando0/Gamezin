@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.redgov.gxcty"
     minSdk = 24
     targetSdk = 36
-    versionCode = 23
-    versionName = "2.3.0"
+    versionCode = 25
+    versionName = "2.5.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -124,6 +124,7 @@ dependencies {
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
   implementation(libs.okhttp)
+  implementation(libs.webrtc.android) // voz P2P por proximidade (org.webrtc)
   // implementation(libs.play.services.location)
   // implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)

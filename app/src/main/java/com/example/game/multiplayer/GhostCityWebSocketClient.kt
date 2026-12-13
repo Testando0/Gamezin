@@ -45,6 +45,8 @@ class GhostCityWebSocketClient(
     fun onChatMessage(senderId: String, username: String, message: String)
     fun onMetricsUpdated(pingMs: Int, onlineCount: Int)
     fun onRoomReady(roomCode: String, created: Boolean)
+    /** Sinalizacao WebRTC (voice_offer/answer/ice/join/leave) de um peer da sala. */
+    fun onVoiceSignal(fromPeerId: String, type: String, payload: JSONObject) = Unit
   }
 
   private val client = OkHttpClient.Builder()
@@ -177,6 +179,20 @@ class GhostCityWebSocketClient(
     ws.send(json)
   }
 
+  /**
+   * Envia sinalizacao de voz WebRTC para UM peer da sala (o servidor
+   * repassa so para ele e reescreve o "from"). O audio e P2P, nunca
+   * passa pelo servidor.
+   */
+  fun sendVoiceSignal(type: String, toPeerId: String, payload: JSONObject) {
+    val ws = webSocket ?: return
+    if (!connected || toPeerId.isBlank()) return
+    val json = JSONObject(payload.toString())
+      .put("type", type)
+      .put("to", toPeerId)
+    ws.send(json.toString())
+  }
+
   fun sendPing() {
     val ws = webSocket ?: return
     if (!connected) return
@@ -251,6 +267,12 @@ class GhostCityWebSocketClient(
         val msg = json.optString("msg", "")
         if (msg.isNotBlank()) {
           listener.onChatMessage(pid, uname, msg)
+        }
+      }
+      "voice_offer", "voice_answer", "voice_ice", "voice_join", "voice_leave" -> {
+        val from = json.optString("from")
+        if (from.isNotBlank() && from != currentPlayerId) {
+          listener.onVoiceSignal(from, json.optString("type"), json)
         }
       }
       "horn" -> {

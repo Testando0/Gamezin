@@ -32,6 +32,7 @@ class SoundEffectsEngine {
   @Volatile private var engineRunning = false
   @Volatile private var engineRpm = 0f // 0..1
   @Volatile private var engineLoad = 0f // 0..1 acelerador
+  @Volatile private var engineNitro = false // 2.4: nitro sobe o pitch + chiado
 
   fun playGunshot(weapon: WeaponKind) {
     val now = System.currentTimeMillis()
@@ -77,9 +78,10 @@ class SoundEffectsEngine {
   }
 
   /** Motor continuo: chame a cada frame dirigindo; pare ao sair do carro. */
-  fun updateEngine(speedKmh: Float, throttle: Boolean) {
+  fun updateEngine(speedKmh: Float, throttle: Boolean, nitroBoost: Boolean = false) {
     engineRpm = (abs(speedKmh) / 110f).coerceIn(0f, 1f)
     engineLoad = if (throttle) 1f else 0.25f
+    engineNitro = nitroBoost
     if (!engineRunning) {
       engineRunning = true
       scope.launch { engineLoop() }
@@ -88,6 +90,7 @@ class SoundEffectsEngine {
 
   fun stopEngine() {
     engineRunning = false
+    engineNitro = false
   }
 
   private fun engineLoop() {
@@ -118,17 +121,20 @@ class SoundEffectsEngine {
       var lp = 0.0
       while (engineRunning) {
         // Marcha lenta ~55Hz de combustao, sobe com RPM e carga
-        val baseFreq = 52.0 + engineRpm * 165.0 + engineLoad * 22.0
+        val baseFreq = 52.0 + engineRpm * 165.0 + engineLoad * 22.0 +
+          if (engineNitro) 58.0 else 0.0
         for (i in 0 until chunk) {
           phase += baseFreq / sampleRate
           val p = phase % 1.0
           // Onda de combustao: dente de serra suavizada + harmonicos
           val saw = 2.0 * p - 1.0
           val harm = sin(2.0 * PI * p) * 0.55 + sin(4.0 * PI * p) * 0.30 + sin(6.0 * PI * p) * 0.16
-          val exhaust = random.nextDouble(-1.0, 1.0) * (0.10 + engineLoad * 0.16)
+          val exhaust = random.nextDouble(-1.0, 1.0) * (0.10 + engineLoad * 0.16) +
+            if (engineNitro) random.nextDouble(-1.0, 1.0) * 0.20 else 0.0
           val raw = saw * 0.34 + harm * 0.42 + exhaust
           lp += (0.16 + engineRpm * 0.25) * (raw - lp)
-          val gain = 0.16 + engineLoad * 0.20 + engineRpm * 0.12
+          val gain = 0.16 + engineLoad * 0.20 + engineRpm * 0.12 +
+            if (engineNitro) 0.06 else 0.0
           pcm[i] = (softClip(lp * gain * 2.4) * Short.MAX_VALUE).toInt().toShort()
         }
         track.write(pcm, 0, chunk)

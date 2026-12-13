@@ -36,6 +36,8 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Backpack
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Edit
@@ -45,7 +47,11 @@ import androidx.compose.material.icons.filled.Fastfood
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Hotel
+import androidx.compose.material.icons.filled.LocalGasStation
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.KeyboardDoubleArrowDown
 import androidx.compose.material.icons.filled.Pause
@@ -59,6 +65,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -159,6 +166,15 @@ fun RemotePlayerNametagsOverlay(nametags: List<ProjectedNametag>) {
                 .background(if (tag.isHostile) Color(0xFFFF3B47) else RedgovEmerald),
             )
             Spacer(modifier = Modifier.width(5.dp))
+            if (tag.isSpeaking) {
+              Icon(
+                imageVector = Icons.Filled.Mic,
+                contentDescription = "Falando",
+                tint = RedgovEmerald,
+                modifier = Modifier.size(13.dp),
+              )
+              Spacer(modifier = Modifier.width(3.dp))
+            }
             Text(
               text = tag.username,
               color = if (tag.isHostile) Color(0xFFFF8A92) else Color.White,
@@ -193,6 +209,7 @@ fun HudOverlay(
   onOpenMultiplayer: () -> Unit,
   onOpenChat: () -> Unit,
   onCameraDrag: (Float, Float) -> Unit,
+  onToggleVoiceMic: () -> Unit = {},
 ) {
   Box(
     modifier = Modifier
@@ -273,6 +290,49 @@ fun HudOverlay(
           }
         }
         AnimatedVisibility(
+          visible = hud.multiplayerStatus == MultiplayerStatus.CONNECTED,
+          enter = fadeIn(),
+          exit = fadeOut(),
+        ) {
+          Surface(
+            color = Color(0xE6101A26),
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier
+              .padding(top = 4.dp)
+              .border(
+                1.dp,
+                (if (hud.voiceMicOn) RedgovEmerald else RedgovCyan).copy(alpha = 0.75f),
+                RoundedCornerShape(10.dp),
+              ),
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+            ) {
+              Icon(
+                imageVector = if (hud.voiceMicOn) Icons.Filled.Mic else Icons.Filled.MicOff,
+                contentDescription = null,
+                tint = if (hud.voiceMicOn) RedgovEmerald else Color(0xFFFF8A92),
+                modifier = Modifier.size(14.dp),
+              )
+              Spacer(modifier = Modifier.width(6.dp))
+              Text(
+                text = when {
+                  hud.voiceUnavailable -> "Voz indisponivel neste aparelho"
+                  hud.voiceNearbyCount > 0 ->
+                    "Voz: ouvindo ${hud.voiceNearbyCount} perto" +
+                      if (hud.voiceMicOn) " • mic ligado" else " • mic desligado"
+                  else -> "Voz por proximidade: ninguem perto" +
+                    if (hud.voiceMicOn) " • mic ligado" else ""
+                },
+                color = Color.White,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+              )
+            }
+          }
+        }
+        AnimatedVisibility(
           visible = hud.toastMessage != null,
           enter = fadeIn(),
           exit = fadeOut(),
@@ -317,6 +377,17 @@ fun HudOverlay(
               testTag = "chat_button",
               tint = if (hud.chatMessages.isNotEmpty()) RedgovCyan else Color.White,
               onClick = onOpenChat,
+            )
+            HudSystemIconButton(
+              icon = if (hud.voiceMicOn) Icons.Filled.Mic else Icons.Filled.MicOff,
+              contentDescription = if (hud.voiceMicOn) "Desligar microfone" else "Ligar microfone (voz por proximidade)",
+              testTag = "voice_mic_button",
+              tint = when {
+                hud.voiceUnavailable -> Color(0xFF8A8F98)
+                hud.voiceMicOn -> RedgovEmerald
+                else -> Color(0xFFFF8A92)
+              },
+              onClick = onToggleVoiceMic,
             )
           }
 
@@ -369,6 +440,7 @@ fun HudOverlay(
         onVehicleInput = onVehicleInput,
         onHorn = onHorn,
         onExitVehicle = onContextualAction,
+        onNitroChanged = onSprintChanged,
       )
     }
   }
@@ -512,6 +584,42 @@ private fun PlayerStatusCard(
             fontWeight = FontWeight.ExtraBold,
           )
         }
+
+        Spacer(modifier = Modifier.height(4.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Icon(
+            imageVector = Icons.Filled.AccountBalance,
+            contentDescription = "Banco",
+            tint = RedgovCyan,
+            modifier = Modifier.size(12.dp),
+          )
+          Spacer(modifier = Modifier.width(5.dp))
+          Text(
+            text = "Banco: R$ ${hud.bankBalance}",
+            color = RedgovCyan,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.testTag("player_bank_text"),
+          )
+          hud.ownedHouseName?.let { houseName ->
+            Spacer(modifier = Modifier.width(8.dp))
+            Icon(
+              imageVector = Icons.Filled.Home,
+              contentDescription = "Sua casa",
+              tint = RedgovEmerald,
+              modifier = Modifier.size(12.dp),
+            )
+            Spacer(modifier = Modifier.width(3.dp))
+            Text(
+              text = houseName,
+              color = RedgovEmerald,
+              fontSize = 10.sp,
+              fontWeight = FontWeight.Bold,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
       }
     }
   }
@@ -569,7 +677,9 @@ private fun CircularMinimap(hud: HudSnapshot) {
         // Shops, Monument & city markers (cidades longe grudam na borda)
         for (m in hud.minimapShops) {
           var pt = mapPt(m.x, m.z)
-          if (m.kind == MarkerKind.CITY) {
+          if (m.kind == MarkerKind.CITY || m.kind == MarkerKind.HOME ||
+            m.kind == MarkerKind.HOUSE || m.kind == MarkerKind.DEALERSHIP
+          ) {
             val dx = pt.x - cx
             val dy = pt.y - cy
             val dist = kotlin.math.sqrt(dx * dx + dy * dy)
@@ -581,9 +691,20 @@ private fun CircularMinimap(hud: HudSnapshot) {
           val col = when (m.kind) {
             MarkerKind.MONUMENT -> RedgovPink
             MarkerKind.CITY -> RedgovEmerald
+            MarkerKind.HOME -> RedgovEmerald
+            MarkerKind.HOUSE -> Color(0xFFFF9F43)
+            MarkerKind.DEALERSHIP -> RedgovCyan
             else -> RedgovGold
           }
-          drawCircle(color = col, radius = if (m.kind == MarkerKind.SHOP) 3.8f else 4.5f, center = pt)
+          val markerRadius = when (m.kind) {
+            MarkerKind.HOME, MarkerKind.DEALERSHIP -> 5.2f
+            MarkerKind.SHOP -> 3.8f
+            else -> 4.5f
+          }
+          drawCircle(color = col, radius = markerRadius, center = pt)
+          if (m.kind == MarkerKind.HOME) {
+            drawCircle(color = Color.White, radius = 2.0f, center = pt)
+          }
         }
 
         // Vehicles
@@ -882,12 +1003,14 @@ private fun VehicleDrivingControls(
   onVehicleInput: (gas: Boolean, brake: Boolean, handbrake: Boolean, steer: Float) -> Unit,
   onHorn: () -> Unit,
   onExitVehicle: () -> Unit,
+  onNitroChanged: (Boolean) -> Unit,
 ) {
   var leftHeld by remember { mutableStateOf(false) }
   var rightHeld by remember { mutableStateOf(false) }
   var gasHeld by remember { mutableStateOf(false) }
   var brakeHeld by remember { mutableStateOf(false) }
   var handbrakeHeld by remember { mutableStateOf(false) }
+  var nitroHeld by remember { mutableStateOf(false) }
 
   LaunchedEffect(leftHeld, rightHeld, gasHeld, brakeHeld, handbrakeHeld) {
     val steer = (if (rightHeld) 1f else 0f) - (if (leftHeld) 1f else 0f)
@@ -947,6 +1070,69 @@ private fun VehicleDrivingControls(
           color = HudTextSecondary,
           fontSize = 10.sp,
         )
+        Spacer(modifier = Modifier.height(4.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Icon(
+            imageVector = Icons.Filled.LocalGasStation,
+            contentDescription = "Combustível",
+            tint = if (hud.vehicleFuel < 15f) RedgovCrimson else RedgovGold,
+            modifier = Modifier.size(12.dp),
+          )
+          Spacer(modifier = Modifier.width(4.dp))
+          LinearProgressIndicator(
+            progress = { (hud.vehicleFuel / 100f).coerceIn(0f, 1f) },
+            color = if (hud.vehicleFuel < 15f) RedgovCrimson else RedgovGold,
+            trackColor = Color(0x33FFFFFF),
+            modifier = Modifier
+              .width(92.dp)
+              .height(6.dp)
+              .clip(RoundedCornerShape(3.dp)),
+          )
+          Spacer(modifier = Modifier.width(4.dp))
+          Text(
+            text = "${hud.vehicleFuel.toInt()}%",
+            color = HudTextSecondary,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+          )
+        }
+        if (hud.isSportsCar) {
+          Spacer(modifier = Modifier.height(3.dp))
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+              imageVector = Icons.Filled.Bolt,
+              contentDescription = "Nitro",
+              tint = RedgovCyan,
+              modifier = Modifier.size(12.dp),
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            LinearProgressIndicator(
+              progress = { (hud.vehicleNitro / 100f).coerceIn(0f, 1f) },
+              color = RedgovCyan,
+              trackColor = Color(0x33FFFFFF),
+              modifier = Modifier
+                .width(92.dp)
+                .height(6.dp)
+                .clip(RoundedCornerShape(3.dp)),
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+              text = "NITRO",
+              color = RedgovCyan,
+              fontSize = 9.sp,
+              fontWeight = FontWeight.ExtraBold,
+            )
+          }
+        }
+        if (hud.vehicleDamage > 5f) {
+          Spacer(modifier = Modifier.height(3.dp))
+          Text(
+            text = "Avaria ${hud.vehicleDamage.toInt()}% — oficina conserta",
+            color = RedgovCrimson,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+          )
+        }
       }
     }
 
@@ -959,6 +1145,20 @@ private fun VehicleDrivingControls(
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
       Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (hud.isSportsCar) {
+          HoldCircleButton(
+            icon = Icons.Filled.Bolt,
+            label = "NITRO",
+            active = nitroHeld,
+            accentColor = RedgovCyan,
+            sizeDp = 58,
+            testTag = "nitro_button",
+            onHoldChanged = {
+              nitroHeld = it
+              onNitroChanged(it)
+            },
+          )
+        }
         ActionCircleButton(
           icon = Icons.Filled.Campaign,
           label = "BUZINA",
@@ -1065,6 +1265,9 @@ private fun HoldCircleButton(
 
   LaunchedEffect(isPressed) {
     onHoldChanged(isPressed)
+  }
+  DisposableEffect(Unit) {
+    onDispose { onHoldChanged(false) }
   }
 
   val lit = isPressed || active

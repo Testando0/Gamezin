@@ -25,7 +25,18 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Backpack
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Checkroom
+import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Gavel
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Hotel
+import androidx.compose.material.icons.filled.LocalGasStation
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Fastfood
@@ -66,6 +77,7 @@ import androidx.compose.ui.unit.sp
 import com.example.engine.graphics.GraphicsPreset
 import com.example.game.model.HudSnapshot
 import com.example.game.model.InventoryItem
+import com.example.game.model.ShopAction
 import com.example.game.model.ShopDefinition
 import com.example.game.model.ShopItem
 import com.example.game.multiplayer.MultiplayerStatus
@@ -84,6 +96,12 @@ fun ShopModal(
   shop: ShopDefinition,
   playerCash: Int,
   playerHunger: Float,
+  bankBalance: Int = 0,
+  outfitId: String = "casual",
+  weaponSkinId: String = "padrao",
+  ownedHouseId: String? = null,
+  ownedCarIds: Set<String> = emptySet(),
+  skillLevel: Int = 0,
   onBuy: (ShopItem, Boolean) -> Unit,
   onDismiss: () -> Unit,
 ) {
@@ -102,7 +120,7 @@ fun ShopModal(
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Row(verticalAlignment = Alignment.CenterVertically) {
+          Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
             Icon(Icons.Filled.Storefront, contentDescription = null, tint = RedgovPink, modifier = Modifier.size(26.dp))
             Spacer(modifier = Modifier.width(10.dp))
             Column {
@@ -114,7 +132,7 @@ fun ShopModal(
           Row(verticalAlignment = Alignment.CenterVertically) {
             Surface(color = Color(0x33F6C453), shape = RoundedCornerShape(8.dp)) {
               Text(
-                text = "R$ $playerCash • Fome ${playerHunger.toInt()}%",
+                text = "Bolso R$ $playerCash • Banco R$ $bankBalance",
                 color = RedgovGold,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
@@ -138,62 +156,172 @@ fun ShopModal(
 
         LazyColumn(
           verticalArrangement = Arrangement.spacedBy(8.dp),
-          modifier = Modifier.height(210.dp),
+          modifier = Modifier.height(230.dp),
         ) {
           items(shop.items, key = { it.id }) { item ->
-            val canAfford = playerCash >= item.price
+            val isAction = item.action != ShopAction.NONE
+            val ownedCar = item.action == ShopAction.CAR && ownedCarIds.contains(item.targetId)
+            val ownedHouse = item.action == ShopAction.HOUSE && ownedHouseId == item.targetId
+            val equipped = (item.action == ShopAction.CLOTHES && outfitId == item.targetId) ||
+              (item.action == ShopAction.WEAPON_SKIN && weaponSkinId == item.targetId)
+            val amount = when {
+              item.amount > 0 -> item.amount
+              item.price > 0 -> item.price
+              else -> 100
+            }
+            val canAfford = when (item.action) {
+              ShopAction.BANK_DEPOSIT -> playerCash > 0
+              ShopAction.BANK_WITHDRAW -> bankBalance > 0
+              ShopAction.CAR -> ownedCar || playerCash >= item.price
+              ShopAction.HOUSE -> ownedHouse || playerCash >= item.price
+              else -> playerCash >= item.price
+            }
+            val buttonLabel = when (item.action) {
+              ShopAction.BANK_DEPOSIT -> "Depositar R$ $amount"
+              ShopAction.BANK_WITHDRAW -> "Sacar R$ $amount"
+              ShopAction.HEAL -> "Curar R$ ${item.price}"
+              ShopAction.COURSE -> "Matricular R$ ${item.price}"
+              ShopAction.HOTEL_SLEEP -> "Dormir R$ ${item.price}"
+              ShopAction.FUEL -> "Abastecer R$ ${item.price}"
+              ShopAction.REPAIR -> "Consertar R$ ${item.price}"
+              ShopAction.CLOTHES -> if (equipped) "Vestindo" else "Vestir R$ ${item.price}"
+              ShopAction.WEAPON_SKIN -> if (equipped) "Equipada" else "Equipar R$ ${item.price}"
+              ShopAction.CAR -> if (ownedCar) {
+                "Vender R$ ${(item.price * 0.6f).toInt()}"
+              } else {
+                "Comprar R$ ${item.price}"
+              }
+              ShopAction.HOUSE -> if (ownedHouse) {
+                "Vender R$ ${(item.price * 0.7f).toInt()}"
+              } else {
+                "Comprar R$ ${item.price}"
+              }
+              ShopAction.FINE -> "Pagar multa R$ ${item.price}"
+              ShopAction.NONE -> when {
+                item.weapon != com.example.game.model.WeaponKind.NONE || item.ammoPack > 0 ->
+                  "Comprar R$ ${item.price}"
+                else -> "Comer R$ ${item.price}"
+              }
+            }
+            val detail = when (item.action) {
+              ShopAction.BANK_DEPOSIT -> "Bolso R$ $playerCash → Banco R$ $bankBalance • rende 1% ao dormir"
+              ShopAction.BANK_WITHDRAW -> "Banco R$ $bankBalance → Bolso R$ $playerCash"
+              ShopAction.HEAL -> "Restaura sua vida"
+              ShopAction.COURSE -> "Habilidade nível $skillLevel → ${skillLevel + 1} • salário +25% por nível"
+              ShopAction.HOTEL_SLEEP -> "Dorme, cura, salva e rende juros do banco"
+              ShopAction.FUEL -> "Enche o tanque do carro próximo"
+              ShopAction.REPAIR -> "Zera a avaria do carro próximo"
+              ShopAction.CLOTHES -> if (equipped) "Você está vestindo esta roupa" else "Troca sua roupa na hora"
+              ShopAction.WEAPON_SKIN -> if (equipped) "Skin equipada na sua arma" else "Skin para sua arma"
+              ShopAction.CAR -> if (ownedCar) {
+                "Seu carro • vender devolve 60%"
+              } else {
+                "Entregue no pátio • tanque cheio • nitro"
+              }
+              ShopAction.HOUSE -> if (ownedHouse) {
+                "Sua casa • vender devolve 70%"
+              } else {
+                "Cama p/ dormir e salvar • garagem"
+              }
+              ShopAction.FINE -> "Limpa suas multas com a polícia"
+              ShopAction.NONE -> when {
+                item.weapon != com.example.game.model.WeaponKind.NONE ->
+                  "Dano ${item.weapon.damage.toInt()} • Alcance ${item.weapon.rangeM.toInt()}m • +${item.ammoPack} balas"
+                item.ammoPack > 0 -> "+${item.ammoPack} balas"
+                else -> "+${item.hungerRestore.toInt()}% Fome" +
+                  if (item.healthRestore > 0f) " • +${item.healthRestore.toInt()} Vida" else ""
+              }
+            }
+            val icon = when (item.action) {
+              ShopAction.BANK_DEPOSIT, ShopAction.BANK_WITHDRAW -> Icons.Filled.AccountBalance
+              ShopAction.HEAL -> Icons.Filled.Favorite
+              ShopAction.COURSE -> Icons.Filled.School
+              ShopAction.HOTEL_SLEEP -> Icons.Filled.Hotel
+              ShopAction.FUEL -> Icons.Filled.LocalGasStation
+              ShopAction.REPAIR -> Icons.Filled.Build
+              ShopAction.CLOTHES -> Icons.Filled.Checkroom
+              ShopAction.WEAPON_SKIN -> Icons.Filled.Palette
+              ShopAction.CAR -> Icons.Filled.DirectionsCar
+              ShopAction.HOUSE -> Icons.Filled.Home
+              ShopAction.FINE -> Icons.Filled.Gavel
+              ShopAction.NONE -> if (item.isDrink) Icons.Filled.LocalDrink else Icons.Filled.Fastfood
+            }
             Surface(
               color = Color(0xFF131722),
               shape = RoundedCornerShape(12.dp),
               modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, HudBorder, RoundedCornerShape(12.dp)),
+                .border(
+                  1.dp,
+                  if (ownedCar || ownedHouse || equipped) RedgovEmerald else HudBorder,
+                  RoundedCornerShape(12.dp),
+                ),
             ) {
               Row(
                 modifier = Modifier.padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
               ) {
                 Icon(
-                  imageVector = if (item.isDrink) Icons.Filled.LocalDrink else Icons.Filled.Fastfood,
+                  imageVector = icon,
                   contentDescription = item.name,
                   tint = if (item.isDrink) RedgovCyan else RedgovGold,
                   modifier = Modifier.size(28.dp),
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                  Text(item.name, color = HudTextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                  Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(item.name, color = HudTextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    if (ownedCar || ownedHouse || equipped) {
+                      Spacer(modifier = Modifier.width(6.dp))
+                      Surface(color = Color(0x332ECC71), shape = RoundedCornerShape(6.dp)) {
+                        Text(
+                          text = if (equipped) "EQUIPADO" else "SEU",
+                          color = RedgovEmerald,
+                          fontSize = 9.sp,
+                          fontWeight = FontWeight.ExtraBold,
+                          modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                      }
+                    }
+                  }
                   Text(item.description, color = HudTextSecondary, fontSize = 11.sp)
                   Text(
-                    text = when {
-                      item.weapon != com.example.game.model.WeaponKind.NONE ->
-                        "Dano ${item.weapon.damage.toInt()} • Alcance ${item.weapon.rangeM.toInt()}m • +${item.ammoPack} balas"
-                      item.ammoPack > 0 -> "+${item.ammoPack} balas"
-                      else -> "+${item.hungerRestore.toInt()}% Fome" + if (item.healthRestore > 0f) " • +${item.healthRestore.toInt()} Vida" else ""
-                    },
+                    text = detail,
                     color = RedgovEmerald,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                   )
+                  if (!canAfford && !ownedCar && !ownedHouse) {
+                    Text(
+                      text = if (bankBalance > 0) {
+                        "Falta dinheiro no bolso — saque R$ $bankBalance do banco"
+                      } else {
+                        "Sem dinheiro suficiente no bolso"
+                      },
+                      color = RedgovCrimson,
+                      fontSize = 10.sp,
+                      fontWeight = FontWeight.SemiBold,
+                    )
+                  }
                 }
 
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                   Button(
                     onClick = { onBuy(item, true) },
-                    enabled = canAfford,
+                    enabled = canAfford && !equipped,
                     colors = ButtonDefaults.buttonColors(containerColor = RedgovPink),
                     modifier = Modifier.height(36.dp).testTag("buy_eat_${item.id}"),
                   ) {
-                    Text(
-                      if (item.weapon != com.example.game.model.WeaponKind.NONE || item.ammoPack > 0) "Comprar R$ ${item.price}" else "Comer R$ ${item.price}",
-                      fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                    )
+                    Text(buttonLabel, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                   }
-                  OutlinedButton(
-                    onClick = { onBuy(item, false) },
-                    enabled = canAfford,
-                    modifier = Modifier.height(34.dp).testTag("buy_bag_${item.id}"),
-                  ) {
-                    Text("Guardar", fontSize = 11.sp, color = HudTextPrimary)
+                  if (!isAction && item.weapon == com.example.game.model.WeaponKind.NONE && item.ammoPack == 0) {
+                    OutlinedButton(
+                      onClick = { onBuy(item, false) },
+                      enabled = canAfford,
+                      modifier = Modifier.height(34.dp).testTag("buy_bag_${item.id}"),
+                    ) {
+                      Text("Guardar", fontSize = 11.sp, color = HudTextPrimary)
+                    }
                   }
                 }
               }

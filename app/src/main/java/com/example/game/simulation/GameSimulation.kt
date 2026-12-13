@@ -9,6 +9,7 @@ import com.example.engine.math.lerpAngleDeg
 import com.example.engine.math.lerpVec3
 import com.example.engine.math.wrapAngleDeg
 import com.example.game.audio.SoundEffectsEngine
+import com.example.game.model.CarCatalog
 import com.example.game.model.ContextualAction
 import com.example.game.model.ElevatorLayout
 import com.example.game.model.ElevatorPhase
@@ -18,21 +19,28 @@ import com.example.game.model.InteractKind
 import com.example.game.model.InventoryItem
 import com.example.game.model.MarkerKind
 import com.example.game.model.MinimapMarker
+import com.example.game.model.HouseDef
 import com.example.game.model.NpcMood
 import com.example.game.model.NpcRole
 import com.example.game.model.NpcState
 import com.example.game.model.PlayerPosture
 import com.example.game.model.PlayerState
 import com.example.game.model.ProjectedNametag
+import com.example.game.model.OutfitCatalog
 import com.example.game.model.RemotePlayerState
+import com.example.game.model.ShopAction
+import com.example.game.model.ShopCategory
 import com.example.game.model.ShopDefinition
 import com.example.game.model.TracerEffect
 import com.example.game.model.ShopItem
+import com.example.game.model.VehicleKind
 import com.example.game.model.VehicleState
 import com.example.game.model.WeaponKind
+import com.example.game.model.WeaponSkinCatalog
 import com.example.game.multiplayer.ChatMessage
 import com.example.game.multiplayer.GhostCityWebSocketClient
 import com.example.game.multiplayer.MultiplayerStatus
+import com.example.game.multiplayer.VoiceChatManager
 import com.example.game.world.GhostCityWorld
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -125,6 +133,16 @@ class GameSimulation(
   private var isSwimmingState = false
   private var waterToastCooldown = 0f
 
+  // 2.4: economia/posse. onPersist e ligado pelo ViewModel (SharedPreferences)
+  // e chamado apos toda mudanca economica, sono e pagamento de trabalho.
+  @Volatile var onPersist: (() -> Unit)? = null
+  private val ownedCarCatalogIds = LinkedHashSet<String>()
+  private var wantedLevel = 0 // multas pendentes (batidas fortes); FINE zera
+  private val openDoorIds = HashSet<String>()
+  private var nitroActive = false
+  private var fuelToastCooldown = 0f
+  private var damageToastCooldown = 0f
+
   private var toastText: String? = null
   private var toastTimer = 0f
   private var hudPushAccum = 0f
@@ -147,6 +165,15 @@ class GameSimulation(
   private var lastSentPosture = PlayerPosture.IDLE
   private var lastSentInVehicle = false
 
+  // Chat de voz por proximidade (2.5): P2P WebRTC, sinalizacao pela sala.
+  private var voiceSyncAccum = 0f
+  private val voiceManager = VoiceChatManager(
+    sendSignal = { type, toPeerId, payload ->
+      netExecutor.execute { wsClient.sendVoiceSignal(type, toPeerId, payload) }
+    },
+    onStateChanged = { pushHudNow() },
+  )
+
   private val wsClient = GhostCityWebSocketClient(
     object : GhostCityWebSocketClient.Listener {
       override fun onStatusChanged(status: MultiplayerStatus, detail: String?) {
@@ -154,6 +181,7 @@ class GameSimulation(
           multiplayerStatus = status
           multiplayerStatusDetail = detail
           if (status == MultiplayerStatus.DISCONNECTED || status == MultiplayerStatus.ERROR) {
+            voiceManager.shutdown()
             remotePlayers.clear()
             multiplayerPingMs = 0
             onlineCount = 1
@@ -288,8 +316,17 @@ class GameSimulation(
           )
           if (created) showToast("Sala criada! Codigo: $roomCode")
           stateSendAccum = 1f
+          voiceManager.onRoomJoined(localPlayerId)
         }
         pushHudNow()
+      }
+
+      override fun onVoiceSignal(
+        fromPeerId: String,
+        type: String,
+        payload: org.json.JSONObject,
+      ) {
+        voiceManager.onSignal(fromPeerId, type, payload)
       }
 
       override fun onMetricsUpdated(pingMs: Int, onlineCount: Int) {
@@ -422,6 +459,7 @@ class GameSimulation(
   }
 
   fun disconnectMultiplayer() {
+    voiceManager.shutdown()
     netExecutor.execute {
       wsClient.disconnect()
       synchronized(stateLock) {
@@ -435,6 +473,44 @@ class GameSimulation(
       }
       pushHudNow()
     }
+  }
+
+  /** Contexto p/ WebRTC (ligado pela MainActivity). */
+  fun attachVoiceContext(context: android.content.Context) {
+    voiceManager.attachContext(context)
+  }
+
+  fun isVoiceMicOn(): Boolean = voiceManager.isMicOn()
+
+  /** Liga/desliga o microfone (ligar exige permissao ja concedida). */
+  fun setVoiceMic(on: Boolean) {
+    if (on && multiplayerStatus != MultiplayerStatus.CONNECTED) {
+      synchronized(stateLock) {
+        showToast("Entre numa sala online para usar o chat de voz.")
+      }
+      pushHudNow()
+      return
+    }
+    voiceManager.setMicOn(on)
+    synchronized(stateLock) {
+      showToast(
+        if (on) "Microfone ligado! So quem esta perto ouve voce."
+        else "Microfone desligado."
+      )
+    }
+    pushHudNow()
+  }
+
+  fun onVoicePermissionDenied() {
+    synchronized(stateLock) {
+      showToast("Sem permissao do microfone: voce ouve quem esta perto, mas nao fala.")
+    }
+    pushHudNow()
+  }
+
+  /** App em background: fecha voz e libera o microfone. */
+  fun shutdownVoice() {
+    voiceManager.shutdown()
   }
 
   fun sendChatMessage(rawText: String) {
@@ -952,12 +1028,79 @@ class GameSimulation(
         callElevatorLocked(floor)
       }
       InteractKind.SLEEP_BED -> {
-        player = player.copy(
-          health = 100f,
-          hunger = max(25f, player.hunger - 12f),
-          posture = PlayerPosture.IDLE,
-        )
-        showToast("Você dormiu e salvou o jogo. Vida cheia!")
+        val houseId = point.targetId
+        if (houseId.isBlank()) {
+          // Cama do apartamento do Residencial Redland (como antes)
+          sleepLocked("apartamento")
+        } else if (player.ownedHouseId == houseId) {
+          val house = world.houses.firstOrNull { it.id == houseId }
+          sleepLocked(house?.name ?: "sua casa")
+        } else {
+          val house = world.houses.firstOrNull { it.id == houseId }
+          showToast(
+            "Esta cama é de ${house?.name ?: "outra casa"}. Compre a casa na placa " +
+              "para dormir e salvar aqui."
+          )
+        }
+      }
+      InteractKind.DOOR -> {
+        val nowOpen = if (openDoorIds.contains(point.id)) {
+          openDoorIds.remove(point.id)
+          false
+        } else {
+          openDoorIds.add(point.id)
+          true
+        }
+        sfx.playElevatorDoor()
+        showToast(if (nowOpen) "Porta aberta. Pode entrar!" else "Porta fechada.")
+      }
+      InteractKind.HOUSE_SIGN -> {
+        val house = world.houses.firstOrNull { it.id == point.targetId }
+          ?: world.houses.minByOrNull { it.door.xzDistanceTo(point.position) }
+        if (house == null) {
+          showToast("Placa de venda: nenhuma casa anunciada aqui ainda.")
+        } else {
+          _activeShop.value = houseShopDefinition(house)
+        }
+      }
+      InteractKind.GARAGE -> {
+        val nearOwned = vehicles
+          .filter { it.ownedByPlayer && !it.isOccupiedByPlayer }
+          .minByOrNull { it.position.xzDistanceTo(point.position) }
+        when {
+          nearOwned != null && nearOwned.position.xzDistanceTo(point.position) <= 8f -> {
+            val idx = vehicles.indexOfFirst { it.id == nearOwned.id }
+            vehicles[idx] = nearOwned.copy(
+              homePosition = point.position,
+              homeYawDeg = nearOwned.yawDeg,
+              speed = 0f,
+            )
+            showToast("${nearOwned.displayName} guardado na garagem.")
+            notifyPersist()
+          }
+          ownedCarCatalogIds.isNotEmpty() -> {
+            val catalogId = ownedCarCatalogIds.first()
+            val catalog = CarCatalog.byId(catalogId)
+            val existing = vehicles.firstOrNull { it.ownedByPlayer && it.catalogId == catalogId }
+            if (existing != null && catalog != null) {
+              val spot = findClearSpawnLocked(point.position)
+              val idx = vehicles.indexOfFirst { it.id == existing.id }
+              vehicles[idx] = existing.copy(
+                position = spot,
+                homePosition = spot,
+                speed = 0f,
+                sinkDepth = 0f,
+                engineDead = false,
+                sunkTimer = 0f,
+              )
+              showToast("${catalog.name} trazido para a garagem.")
+            } else if (catalog != null) {
+              spawnOwnedCarLocked(catalog, point.position)
+              showToast("${catalog.name} entregue na garagem.")
+            }
+          }
+          else -> showToast("Garagem vazia. Compre um carro na concessionária RedMotors.")
+        }
       }
       InteractKind.EAT_TABLE -> {
         val idx = inventory.indexOfFirst { it.item.weapon == WeaponKind.NONE && it.item.ammoPack == 0 }
@@ -976,57 +1119,63 @@ class GameSimulation(
           showToast("Beatriz: termine a entrega atual — $jobLabel (R$ $jobReward).")
         } else {
           val tasks = listOf(
-            Triple(Vec3(14f, 0f, -33f), 180, "entregar documentos no Mercado Central"),
-            Triple(Vec3(408f, 0f, 6f), 420, "entregar encomenda em Vila Aurora (BR-430 leste)"),
-            Triple(Vec3(6f, 0f, -408f), 420, "entregar encomenda em Porto Alto (BR-430 norte)"),
-            Triple(Vec3(430f, 0f, -6f), 500, "entregar contrato na Prefeitura de Vila Aurora"),
+            Triple(Vec3(14f, 0f, -33f), 220, "entregar documentos no Mercado Central"),
+            Triple(Vec3(408f, 0f, 6f), 500, "entregar encomenda em Vila Aurora (BR-430 leste)"),
+            Triple(Vec3(6f, 0f, -408f), 500, "entregar encomenda em Porto Alto (BR-430 norte)"),
+            Triple(Vec3(430f, 0f, -6f), 600, "entregar contrato na Prefeitura de Vila Aurora"),
           )
           val task = tasks[(elapsedTime.toInt() / 7) % tasks.size]
           jobStage = 1
           jobTarget = task.first
           jobReward = task.second
           jobLabel = task.third
-          showToast("Beatriz: novo trabalho! Vá ${task.third}. Pagamento R$ ${task.second}.")
+          val total = jobPayoutLocked(task.second)
+          val bonusNote = if (player.skillLevel > 0) {
+            " (base R$ ${task.second} + bônus de curso nível ${player.skillLevel})"
+          } else {
+            ""
+          }
+          showToast("Beatriz: novo trabalho! Vá ${task.third}. Pagamento R$ $total$bonusNote.")
         }
       }
     }
   }
 
+  /** Salario com bonus de curso: +25% por nivel de habilidade (2.4). */
+  private fun jobPayoutLocked(base: Int): Int =
+    (base * (1f + 0.25f * player.skillLevel)).toInt()
+
   private fun updateJobLocked() {
     if (jobStage == 0) return
     if (player.position.xzDistanceTo(jobTarget) <= 5f) {
-      player = player.copy(cash = player.cash + jobReward)
+      val payout = jobPayoutLocked(jobReward)
+      player = player.copy(cash = player.cash + payout)
       sfx.playCashPurchase()
-      showToast("Entrega concluída! Salário RedCorp: +R$ $jobReward. Volte à empresa para outro trabalho.")
+      showToast("Entrega concluída! Salário RedCorp: +R$ $payout. Volte à empresa para outro trabalho.")
       jobStage = 0
       jobReward = 0
       jobLabel = ""
+      notifyPersist()
     }
   }
 
   fun buyShopItem(item: ShopItem, consumeImmediately: Boolean) {
     synchronized(stateLock) {
-      if (player.cash < item.price) {
-        showToast("Saldo insuficiente! Precisa de R$ ${item.price}.")
-        return
-      }
-      player = player.copy(cash = player.cash - item.price)
-      sfx.playCashPurchase()
-
-      if (item.weapon != WeaponKind.NONE) {
+      // 2.4: servicos/posse (banco, roupa, carro, casa, posto...) tem
+      // fluxo proprio; comida/arma/municao seguem o caminho classico.
+      if (item.action != ShopAction.NONE) {
+        buyActionItemLocked(item)
+      } else if (!chargeLocked(item.price)) {
+        Unit // toast de saldo insuficiente ja mostrado
+      } else if (item.weapon != WeaponKind.NONE) {
         player = player.copy(weapon = item.weapon, ammo = player.ammo + item.ammoPack)
         showToast("${item.name} equipada! (${player.ammo} balas) Toque em ATIRAR.")
-        pushHudNow()
-        return
-      }
-      if (item.ammoPack > 0) {
+        notifyPersist()
+      } else if (item.ammoPack > 0) {
         player = player.copy(ammo = player.ammo + item.ammoPack)
         showToast("+${item.ammoPack} balas (total ${player.ammo})")
-        pushHudNow()
-        return
-      }
-
-      if (consumeImmediately) {
+        notifyPersist()
+      } else if (consumeImmediately) {
         applyConsumptionLocked(item)
         showToast("Consumiu ${item.name}! (+${item.hungerRestore.toInt()}% Fome)")
       } else {
@@ -1041,6 +1190,484 @@ class GameSimulation(
       }
     }
     pushHudNow()
+  }
+
+  // ================= ECONOMIA / POSSE (2.4) =================
+
+  private fun notifyPersist() {
+    try {
+      onPersist?.invoke()
+    } catch (_: Throwable) {
+      // persistencia nunca pode derrubar a simulacao
+    }
+  }
+
+  private fun insufficientCashToast(price: Int) {
+    val bankHint = if (player.bankBalance > 0) {
+      " Você tem R$ ${player.bankBalance} no banco — saque no Banco Redland."
+    } else {
+      " Trabalhe na RedCorp ou deposite no banco para juntar."
+    }
+    showToast("Saldo insuficiente! Precisa de R$ $price, você tem R$ ${player.cash}.$bankHint")
+  }
+
+  /** Cobra do dinheiro vivo; false (com toast) se nao tiver saldo. */
+  private fun chargeLocked(price: Int): Boolean {
+    if (price <= 0) return true
+    if (player.cash < price) {
+      insufficientCashToast(price)
+      return false
+    }
+    player = player.copy(cash = player.cash - price)
+    sfx.playCashPurchase()
+    return true
+  }
+
+  private fun priceOf(item: ShopItem, fallback: Int): Int =
+    if (item.price > 0) item.price else fallback
+
+  private fun isSportsKind(kind: VehicleKind): Boolean = when (kind) {
+    VehicleKind.SPORT_COUPE, VehicleKind.HATCHBACK, VehicleKind.LUXURY_SUV,
+    VehicleKind.RACE, VehicleKind.RACE_FUTURE -> true
+    else -> false
+  }
+
+  /** Veiculo atual ou o mais perto do jogador (posto/oficina). */
+  private fun serviceVehicleLocked(maxDist: Float = 35f): VehicleState? {
+    player.vehicleId?.let { vid -> vehicles.firstOrNull { it.id == vid }?.let { return it } }
+    // Prefere carro proprio; senao o estacionado mais perto (nao trafego)
+    val candidates = vehicles.filter { !it.isTraffic }
+    val owned = candidates.filter { it.ownedByPlayer }
+    return (owned.ifEmpty { candidates })
+      .minByOrNull { it.position.xzDistanceTo(player.position) }
+      ?.takeIf { it.position.xzDistanceTo(player.position) <= maxDist }
+  }
+
+  /** Ponto livre perto da origem p/ entregar carro (sem parede/agua/carro). */
+  private fun findClearSpawnLocked(origin: Vec3): Vec3 {
+    val offsets = listOf(
+      7f to 0f, -7f to 0f, 0f to 7f, 0f to -7f,
+      10f to 6f, -10f to 6f, 10f to -6f, -10f to -6f,
+      14f to 0f, 0f to 14f, 16f to 10f, -16f to -10f,
+    )
+    for ((dx, dz) in offsets) {
+      val x = clamp(origin.x + dx, -WORLD_BOUND, WORLD_BOUND)
+      val z = clamp(origin.z + dz, -WORLD_BOUND, WORLD_BOUND)
+      if (world.waterZones.any { it.contains(x, z) }) continue
+      if (world.shops.any {
+          x > it.interiorBounds.minX && x < it.interiorBounds.maxX &&
+            z > it.interiorBounds.minZ && z < it.interiorBounds.maxZ
+        }
+      ) continue
+      if (vehicles.any { it.position.xzDistanceTo(Vec3(x, 0f, z)) < 3.6f }) continue
+      val blocked = world.solidColliders.any {
+        it.resolveCircleXZ(x, z, 1.55f, 0f, 1.6f) != null
+      }
+      if (!blocked) return Vec3(x, 0f, z)
+    }
+    return Vec3(
+      clamp(origin.x + 9f, -WORLD_BOUND, WORLD_BOUND), 0f,
+      clamp(origin.z + 9f, -WORLD_BOUND, WORLD_BOUND),
+    )
+  }
+
+  private fun spawnOwnedCarLocked(
+    catalog: com.example.game.model.CarCatalogDef,
+    origin: Vec3,
+  ): VehicleState {
+    vehicles.firstOrNull { it.ownedByPlayer && it.catalogId == catalog.id }?.let { return it }
+    val spot = findClearSpawnLocked(origin)
+    val color = when (catalog.kind) {
+      VehicleKind.RACE -> floatArrayOf(0.90f, 0.10f, 0.16f)
+      VehicleKind.RACE_FUTURE -> floatArrayOf(0.15f, 0.85f, 0.95f)
+      VehicleKind.LUXURY_SUV -> floatArrayOf(0.10f, 0.10f, 0.12f)
+      VehicleKind.SPORT_COUPE -> floatArrayOf(0.86f, 0.18f, 0.28f)
+      else -> floatArrayOf(0.25f, 0.90f, 0.45f)
+    }
+    val car = VehicleState(
+      id = "owned_${catalog.id}",
+      displayName = catalog.name,
+      kind = catalog.kind,
+      colorRgb = color,
+      position = spot,
+      yawDeg = 0f,
+      homePosition = spot,
+      homeYawDeg = 0f,
+      fuel = 100f,
+      ownedByPlayer = true,
+      catalogId = catalog.id,
+      nitro = 100f,
+      damage = 0f,
+    )
+    vehicles.add(car)
+    ownedCarCatalogIds.add(catalog.id)
+    return car
+  }
+
+  /** Loja sintetica da placa da casa (comprar/vender). */
+  private fun houseShopDefinition(house: HouseDef): ShopDefinition {
+    val owned = player.ownedHouseId == house.id
+    return ShopDefinition(
+      id = "house_${house.id}",
+      name = house.name,
+      subtitle = "${house.city} • cama p/ dormir e salvar • garagem",
+      category = ShopCategory.HOUSES,
+      clerkName = "Imobiliária Redland",
+      clerkGreeting = if (owned) {
+        "Sua casa! Quer vender de volta por 70% do valor?"
+      } else {
+        "Casa à venda por R$ ${house.price}. Dormir aqui salva o jogo e rende juros do banco."
+      },
+      doorPosition = house.door,
+      clerkPosition = house.door,
+      interiorBounds = AABB(
+        house.door.x - 3f, 0f, house.door.z - 3f,
+        house.door.x + 3f, 4f, house.door.z + 3f,
+      ),
+      items = listOf(
+        ShopItem(
+          id = "house_buy_${house.id}",
+          name = if (owned) "Vender ${house.name}" else "Comprar ${house.name}",
+          description = if (owned) {
+            "Vende por 70% (R$ ${(house.price * 0.7f).toInt()})"
+          } else {
+            "${house.city} • R$ ${house.price} • cama + garagem"
+          },
+          price = house.price,
+          hungerRestore = 0f,
+          action = ShopAction.HOUSE,
+          targetId = house.id,
+        ),
+      ),
+    )
+  }
+
+  /** Dormir: vida cheia, fome cai um pouco, banco rende 1% e salva. */
+  private fun sleepLocked(placeName: String) {
+    val interest = player.bankBalance / 100
+    player = player.copy(
+      health = 100f,
+      hunger = max(25f, player.hunger - 12f),
+      posture = PlayerPosture.IDLE,
+      bankBalance = player.bankBalance + interest,
+    )
+    val interestNote = if (interest > 0) " Banco rendeu +R$ $interest (1%)." else ""
+    showToast("Você dormiu em $placeName e salvou o jogo. Vida cheia!$interestNote")
+    notifyPersist()
+  }
+
+  private fun buyActionItemLocked(item: ShopItem) {
+    when (item.action) {
+      ShopAction.NONE -> Unit
+      ShopAction.HEAL -> {
+        if (player.health >= 99.5f) {
+          showToast("Você já está com a vida cheia!")
+        } else if (chargeLocked(priceOf(item, 120))) {
+          val heal = if (item.amount > 0) item.amount.toFloat() else 100f
+          player = player.copy(health = clamp(player.health + heal, 0f, 100f))
+          showToast("Atendimento médico feito. Vida: ${player.health.toInt()}%.")
+          notifyPersist()
+        }
+      }
+      ShopAction.COURSE -> {
+        val targetLevel = if (item.amount > 0) item.amount else player.skillLevel + 1
+        if (player.skillLevel >= targetLevel) {
+          showToast("Você já concluiu este nível (habilidade ${player.skillLevel})!")
+        } else if (player.skillLevel < targetLevel - 1) {
+          showToast("Faça o curso nível ${targetLevel - 1} antes deste!")
+        } else if (chargeLocked(priceOf(item, 300))) {
+          player = player.copy(skillLevel = targetLevel)
+          val pct = player.skillLevel * 25
+          showToast(
+            "Curso concluído! Habilidade nível ${player.skillLevel}: " +
+              "salário da RedCorp +$pct%."
+          )
+          notifyPersist()
+        }
+      }
+      ShopAction.HOTEL_SLEEP -> {
+        if (chargeLocked(priceOf(item, 150))) {
+          sleepLocked("hotel")
+        }
+      }
+      ShopAction.BANK_DEPOSIT -> {
+        val wanted = when {
+          item.amount > 0 -> item.amount
+          item.price > 0 -> item.price
+          else -> 100
+        }
+        val moved = minOf(wanted, player.cash)
+        if (moved <= 0) {
+          showToast("Você não tem dinheiro vivo para depositar.")
+        } else {
+          player = player.copy(
+            cash = player.cash - moved,
+            bankBalance = player.bankBalance + moved,
+          )
+          sfx.playCashPurchase()
+          showToast(
+            "Depositou R$ $moved. Banco: R$ ${player.bankBalance} • " +
+              "Bolso: R$ ${player.cash}. Rende 1% ao dormir."
+          )
+          notifyPersist()
+        }
+      }
+      ShopAction.BANK_WITHDRAW -> {
+        val wanted = when {
+          item.amount > 0 -> item.amount
+          item.price > 0 -> item.price
+          else -> 100
+        }
+        val moved = minOf(wanted, player.bankBalance)
+        if (moved <= 0) {
+          showToast("Sua conta está vazia. Deposite primeiro!")
+        } else {
+          player = player.copy(
+            cash = player.cash + moved,
+            bankBalance = player.bankBalance - moved,
+          )
+          sfx.playCashPurchase()
+          showToast(
+            "Sacou R$ $moved. Banco: R$ ${player.bankBalance} • Bolso: R$ ${player.cash}."
+          )
+          notifyPersist()
+        }
+      }
+      ShopAction.FUEL -> {
+        val target = serviceVehicleLocked()
+        when {
+          target == null -> showToast("Aproxime seu carro da bomba para abastecer.")
+          target.fuel >= 95f -> showToast("O tanque do ${target.displayName} já está cheio!")
+          chargeLocked(priceOf(item, 80)) -> {
+            val idx = vehicles.indexOfFirst { it.id == target.id }
+            val add = if (item.amount > 0) item.amount.toFloat() else 100f
+            val newFuel = clamp(target.fuel + add, 0f, 100f)
+            vehicles[idx] = target.copy(fuel = newFuel)
+            showToast("${target.displayName} abastecido: tanque em ${newFuel.toInt()}%!")
+            notifyPersist()
+          }
+        }
+      }
+      ShopAction.REPAIR -> {
+        val target = serviceVehicleLocked()
+        when {
+          target == null -> showToast("Traga o carro para a oficina para consertar.")
+          target.damage < 1f && !target.engineDead ->
+            showToast("O ${target.displayName} não tem avarias!")
+          chargeLocked(priceOf(item, 200)) -> {
+            val idx = vehicles.indexOfFirst { it.id == target.id }
+            val fix = if (item.amount > 0) item.amount.toFloat() else 100f
+            val newDamage = clamp(target.damage - fix, 0f, 100f)
+            vehicles[idx] = target.copy(
+              damage = newDamage,
+              engineDead = target.engineDead && newDamage > 40f,
+            )
+            showToast(
+              if (newDamage <= 0f) "${target.displayName} consertado: como novo!"
+              else "${target.displayName} reparado: avaria em ${newDamage.toInt()}%."
+            )
+            notifyPersist()
+          }
+        }
+      }
+      ShopAction.CLOTHES -> {
+        val outfit = OutfitCatalog.all.firstOrNull { it.id == item.targetId }
+        when {
+          outfit == null -> showToast("Roupa indisponível nesta loja.")
+          player.outfitId == outfit.id -> showToast("Você já está vestindo ${outfit.name}.")
+          chargeLocked(priceOf(item, outfit.price)) -> {
+            player = player.copy(outfitId = outfit.id)
+            showToast("Nova roupa: ${outfit.name}!")
+            notifyPersist()
+          }
+        }
+      }
+      ShopAction.WEAPON_SKIN -> {
+        val skin = WeaponSkinCatalog.all.firstOrNull { it.id == item.targetId }
+        when {
+          skin == null -> showToast("Skin de arma indisponível nesta loja.")
+          player.weaponSkinId == skin.id -> showToast("A skin ${skin.name} já está equipada.")
+          chargeLocked(priceOf(item, skin.price)) -> {
+            player = player.copy(weaponSkinId = skin.id)
+            showToast("Skin de arma equipada: ${skin.name}!")
+            notifyPersist()
+          }
+        }
+      }
+      ShopAction.CAR -> {
+        val catalog = CarCatalog.byId(item.targetId)
+        if (catalog == null) {
+          showToast("Modelo indisponível nesta concessionária.")
+        } else if (ownedCarCatalogIds.contains(catalog.id)) {
+          // Recomprar o mesmo modelo = vender de volta por 60%
+          val sellPrice = (priceOf(item, catalog.price) * 0.6f).toInt()
+          val ownedVehicle = vehicles.firstOrNull {
+            it.ownedByPlayer && it.catalogId == catalog.id
+          }
+          if (ownedVehicle != null && player.vehicleId == ownedVehicle.id) {
+            player = player.copy(vehicleId = null, posture = PlayerPosture.IDLE)
+            sfx.stopEngine()
+          }
+          vehicles.removeAll { it.ownedByPlayer && it.catalogId == catalog.id }
+          ownedCarCatalogIds.remove(catalog.id)
+          player = player.copy(cash = player.cash + sellPrice)
+          sfx.playCashPurchase()
+          showToast("Vendeu o ${catalog.name} por R$ $sellPrice (60%).")
+          notifyPersist()
+        } else if (chargeLocked(priceOf(item, catalog.price))) {
+          val origin = _activeShop.value?.doorPosition ?: player.position
+          spawnOwnedCarLocked(catalog, origin)
+          showToast(
+            "${catalog.name} é seu! Entregue no pátio da concessionária, " +
+              "tanque cheio e nitro pronto (segure NITRO)."
+          )
+          notifyPersist()
+        }
+      }
+      ShopAction.HOUSE -> {
+        val house = world.houses.firstOrNull { it.id == item.targetId }
+        val housePrice = priceOf(item, house?.price ?: 0)
+        val houseName = house?.name ?: item.name
+        when {
+          item.targetId.isBlank() -> showToast("Casa indisponível.")
+          player.ownedHouseId == item.targetId -> {
+            val sellPrice = (housePrice * 0.7f).toInt()
+            player = player.copy(
+              ownedHouseId = null,
+              cash = player.cash + sellPrice,
+            )
+            sfx.playCashPurchase()
+            showToast("Vendeu $houseName por R$ $sellPrice (70%).")
+            if (house != null) _activeShop.value = houseShopDefinition(house)
+            notifyPersist()
+          }
+          else -> {
+            // Troca: casa atual entra como parte do pagamento (70%)
+            val currentHouse = world.houses.firstOrNull { it.id == player.ownedHouseId }
+            val credit = if (currentHouse != null) (currentHouse.price * 0.7f).toInt() else 0
+            val netPrice = max(0, housePrice - credit)
+            if (chargeLocked(netPrice)) {
+              player = player.copy(ownedHouseId = item.targetId)
+              val creditNote = if (credit > 0) {
+                " Sua casa antiga entrou por R$ $credit."
+              } else {
+                ""
+              }
+              showToast(
+                "$houseName agora é sua! Durma na cama para salvar e use a garagem.$creditNote"
+              )
+              if (house != null) _activeShop.value = houseShopDefinition(house)
+              notifyPersist()
+            }
+          }
+        }
+      }
+      ShopAction.FINE -> {
+        if (wantedLevel <= 0) {
+          showToast("Você não tem multas pendentes. Ficha limpa!")
+        } else if (chargeLocked(priceOf(item, wantedLevel * 150))) {
+          val covered = if (item.amount > 0) max(1, item.amount / 150) else wantedLevel
+          wantedLevel = max(0, wantedLevel - covered)
+          showToast(
+            if (wantedLevel <= 0) "Multas pagas! Ficha limpa com a polícia."
+            else "Parte das multas paga. Restam $wantedLevel pendente(s)."
+          )
+          notifyPersist()
+        }
+      }
+    }
+  }
+
+  // ================= PERSISTENCIA (2.4) =================
+  // Chaves do mapa: cash, bank, outfit, weaponSkin, ownedHouse, skill,
+  // ownedCars (csv de catalogIds), posX/posY/posZ, yaw, health, hunger,
+  // weapon, ammo, wanted.
+
+  fun saveState(): Map<String, String> = synchronized(stateLock) {
+    mapOf(
+      "cash" to player.cash.toString(),
+      "bank" to player.bankBalance.toString(),
+      "outfit" to player.outfitId,
+      "weaponSkin" to player.weaponSkinId,
+      "ownedHouse" to (player.ownedHouseId ?: ""),
+      "skill" to player.skillLevel.toString(),
+      "ownedCars" to ownedCarCatalogIds.joinToString(","),
+      "posX" to player.position.x.toString(),
+      "posY" to player.position.y.toString(),
+      "posZ" to player.position.z.toString(),
+      "yaw" to player.yawDeg.toString(),
+      "health" to player.health.toString(),
+      "hunger" to player.hunger.toString(),
+      "weapon" to player.weapon.name,
+      "ammo" to player.ammo.toString(),
+      "wanted" to wantedLevel.toString(),
+    )
+  }
+
+  fun loadState(state: Map<String, String>) {
+    synchronized(stateLock) {
+      if (state.isEmpty()) return
+      val outfitId = state["outfit"]?.takeIf { id ->
+        OutfitCatalog.all.any { it.id == id }
+      } ?: player.outfitId
+      val skinId = state["weaponSkin"]?.takeIf { id ->
+        WeaponSkinCatalog.all.any { it.id == id }
+      } ?: player.weaponSkinId
+      val weapon = state["weapon"]?.let { name ->
+        WeaponKind.values().firstOrNull { it.name == name }
+      } ?: player.weapon
+      val posX = state["posX"]?.toFloatOrNull()
+      val posZ = state["posZ"]?.toFloatOrNull()
+      val position = if (posX != null && posZ != null) {
+        val cx = clamp(posX, -WORLD_BOUND, WORLD_BOUND)
+        val cz = clamp(posZ, -WORLD_BOUND, WORLD_BOUND)
+        Vec3(cx, getGroundHeight(cx, cz), cz)
+      } else {
+        player.position
+      }
+      player = player.copy(
+        position = position,
+        yawDeg = state["yaw"]?.toFloatOrNull() ?: player.yawDeg,
+        cash = state["cash"]?.toIntOrNull()?.coerceAtLeast(0) ?: player.cash,
+        bankBalance = state["bank"]?.toIntOrNull()?.coerceAtLeast(0) ?: player.bankBalance,
+        outfitId = outfitId,
+        weaponSkinId = skinId,
+        ownedHouseId = state["ownedHouse"]?.takeIf { it.isNotBlank() },
+        skillLevel = state["skill"]?.toIntOrNull()?.coerceIn(0, 10) ?: player.skillLevel,
+        health = state["health"]?.toFloatOrNull()?.coerceIn(1f, 100f) ?: player.health,
+        hunger = state["hunger"]?.toFloatOrNull()?.coerceIn(0f, 100f) ?: player.hunger,
+        weapon = weapon,
+        ammo = state["ammo"]?.toIntOrNull()?.coerceAtLeast(0) ?: player.ammo,
+        vehicleId = null,
+        benchId = null,
+        posture = PlayerPosture.IDLE,
+      )
+      wantedLevel = state["wanted"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+
+      // Carros comprados renascem na garagem da casa (ou no patio da
+      // concessionaria, ou perto da praca se nada existir ainda).
+      val savedCars = state["ownedCars"].orEmpty()
+        .split(",").map { it.trim() }.filter { it.isNotEmpty() }
+      val ownedHouse = world.houses.firstOrNull { it.id == player.ownedHouseId }
+      val dealership = world.shops.firstOrNull { it.category == ShopCategory.CARS }
+      val origin = ownedHouse?.garage ?: dealership?.doorPosition ?: Vec3(24f, 0f, 58f)
+      for ((index, catalogId) in savedCars.withIndex()) {
+        val catalog = CarCatalog.byId(catalogId) ?: continue
+        spawnOwnedCarLocked(
+          catalog,
+          Vec3(origin.x + index * 6f, 0f, origin.z),
+        )
+      }
+    }
+    pushHudNow()
+  }
+
+  // Leituras p/ UI (modal de loja: selos de posse/equipado)
+  fun currentWeaponSkinId(): String = player.weaponSkinId
+  fun currentOwnedHouseId(): String? = player.ownedHouseId
+  fun currentSkillLevel(): Int = player.skillLevel
+  fun ownedCarCatalogIdSet(): Set<String> = synchronized(stateLock) {
+    ownedCarCatalogIds.toSet()
   }
 
   fun consumeFromInventory(itemId: String) {
@@ -1089,6 +1716,8 @@ class GameSimulation(
           player = player.copy(shootTimer = max(0f, player.shootTimer - dt))
         }
         if (waterToastCooldown > 0f) waterToastCooldown -= dt
+        if (fuelToastCooldown > 0f) fuelToastCooldown -= dt
+        if (damageToastCooldown > 0f) damageToastCooldown -= dt
         updateElevator(dt)
         updatePlayer(dt)
         updateJobLocked()
@@ -1186,6 +1815,25 @@ class GameSimulation(
           vehicleColor = carCol,
           shirtColor = shirtSnapshot,
         )
+      }
+    }
+
+    // Voz por proximidade: distancias + indicador de fala (~2x/s).
+    voiceSyncAccum += dt
+    if (voiceSyncAccum >= 0.5f) {
+      voiceSyncAccum = 0f
+      val distances = HashMap<String, Float>()
+      for (rp in remotePlayers.values) {
+        distances[rp.id] = player.position.xzDistanceTo(rp.position)
+      }
+      voiceManager.syncPeers(distances)
+      val speaking = voiceManager.uiState().speakingPeerIds
+      for (id in remotePlayers.keys.toList()) {
+        val rp = remotePlayers[id] ?: continue
+        val nowSpeaking = id in speaking
+        if (rp.isSpeaking != nowSpeaking) {
+          remotePlayers[id] = rp.copy(isSpeaking = nowSpeaking)
+        }
       }
     }
 
@@ -1395,6 +2043,7 @@ class GameSimulation(
   }
 
   private fun updateVehicles(dt: Float) {
+    nitroActive = false
     val hornNow = hornQueued
     hornQueued = false
     if (hornNow && player.vehicleId != null) {
@@ -1413,20 +2062,64 @@ class GameSimulation(
         var speed = v.speed
         val vehicleZoneEarly = world.waterZones.firstOrNull { it.contains(v.position.x, v.position.z) }
         val engineDeadNow = v.engineDead || (vehicleZoneEarly != null && v.sinkDepth > 0.30f)
-        if (gasHeld && !engineDeadNow) {
-          speed += 13.5f * dt
+
+        // 2.4: combustivel, nitro (esportivos, segurar NITRO = sprintHeld)
+        // e avaria limitando desempenho.
+        val sports = isSportsKind(v.kind)
+        var fuelNow = v.fuel
+        var nitroNow = v.nitro
+        var damageNow = v.damage
+        val noFuel = fuelNow <= 0f
+        val usingNitro = sports && sprintHeld && gasHeld && nitroNow > 0f &&
+          !noFuel && !engineDeadNow
+        nitroActive = usingNitro
+        if (usingNitro) {
+          nitroNow = max(0f, nitroNow - 26f * dt)
+        } else if (sports) {
+          nitroNow = (nitroNow + 4.5f * dt).coerceAtMost(100f)
+        }
+        if (gasHeld && !engineDeadNow && !noFuel) {
+          val burn = 0.10f + abs(speed) * 0.014f + if (usingNitro) 0.55f else 0f
+          fuelNow = max(0f, fuelNow - burn * dt)
+          if (fuelNow <= 0f && fuelToastCooldown <= 0f) {
+            fuelToastCooldown = 8f
+            showToast("Sem combustível! O motor falhou. Vá a um posto para abastecer.")
+          } else if (fuelNow < 15f && v.fuel >= 15f) {
+            showToast("Reserva de combustível! Abasteça num posto logo.")
+          }
+        } else if (gasHeld && noFuel && fuelToastCooldown <= 0f) {
+          fuelToastCooldown = 8f
+          showToast("Tanque vazio! Abasteça num posto para voltar a andar.")
+        }
+
+        val accel = (if (sports) 15.5f else 13.5f) *
+          (1f - damageNow / 100f * 0.35f) + if (usingNitro) 17f else 0f
+        if (gasHeld && !engineDeadNow && !noFuel) {
+          speed += accel * dt
         } else if (brakeHeld) {
           speed -= if (speed > 0.5f) 20f * dt else 9.5f * dt
         } else {
-          // Rolling drag
-          speed *= (1f - 1.4f * dt).coerceAtLeast(0f)
+          // Rolling drag (sem combustivel o carro engasga e perde forca)
+          val drag = if (noFuel && gasHeld) 2.4f else 1.4f
+          speed *= (1f - drag * dt).coerceAtLeast(0f)
           if (abs(speed) < 0.08f) speed = 0f
         }
 
         if (handbrakeHeld) {
           speed *= (1f - 4.2f * dt).coerceAtLeast(0f)
         }
-        speed = clamp(speed, -10f, 27f) // Max ~97 km/h
+        val baseTopSpeed = when (v.kind) {
+          VehicleKind.RACE_FUTURE -> 46f
+          VehicleKind.RACE -> 42f
+          VehicleKind.SPORT_COUPE -> 36f
+          VehicleKind.LUXURY_SUV -> 33f
+          VehicleKind.POLICE -> 32f
+          VehicleKind.HATCHBACK -> 30f
+          else -> 27f
+        }
+        val topSpeed = baseTopSpeed * (1f - damageNow / 100f * 0.45f) +
+          if (usingNitro) 9f else 0f
+        speed = clamp(speed, -10f, topSpeed)
         val vehicleZone = vehicleZoneEarly
         if (vehicleZone != null) {
           // 2.3: carro na agua AFUNDA e o motor morre (nada de andar sobre a agua)
@@ -1465,9 +2158,34 @@ class GameSimulation(
             speed *= -0.32f
           }
         }
-        if (crashed) sfx.playCrash()
+        if (crashed) {
+          sfx.playCrash()
+          val impact = abs(speedBeforeHit)
+          if (impact > 7f) {
+            damageNow = (damageNow + (impact - 6f) * 2.2f).coerceAtMost(100f)
+            if (impact > 16f) wantedLevel += 1
+            if (damageNow > 60f && damageToastCooldown <= 0f) {
+              damageToastCooldown = 10f
+              showToast(
+                "Carro muito avariado (${damageNow.toInt()}%) soltando fumaça! " +
+                  "Leve à oficina para consertar."
+              )
+            } else if (damageToastCooldown <= 0f) {
+              damageToastCooldown = 10f
+              showToast("Batida! Avaria do carro: ${damageNow.toInt()}%.")
+            }
+          }
+        }
         // Motor continuo + pneu cantando
-        sfx.updateEngine(if (engineDeadNow) 0f else abs(speed) * 3.6f, gasHeld && !engineDeadNow)
+        sfx.updateEngine(
+          speedKmh = if (engineDeadNow || noFuel) {
+            abs(speed) * 0.8f // motor engasgando sem combustivel
+          } else {
+            abs(speed) * 3.6f
+          },
+          throttle = gasHeld && !engineDeadNow && !noFuel,
+          nitroBoost = usingNitro,
+        )
         if ((handbrakeHeld && abs(speed) > 7f) || (abs(steerAngle) > 24f && abs(speed) > 16f)) {
           if (elapsedTime - lastSkidTime > 0.7f) {
             lastSkidTime = elapsedTime
@@ -1494,6 +2212,9 @@ class GameSimulation(
           pitchDeg = lerp(v.pitchDeg, targetPitch, dt * 8f),
           rollDeg = lerp(v.rollDeg, targetRoll, dt * 8f),
           hornTimer = if (hornNow) 0.6f else max(0f, v.hornTimer - dt),
+          fuel = fuelNow,
+          nitro = nitroNow,
+          damage = damageNow,
         )
 
         if (hornNow) {
@@ -2097,6 +2818,7 @@ class GameSimulation(
     }
     val desiredTarget = Vec3(player.position.x, player.position.y + focusHeight, player.position.z)
     val desiredArmDist = when {
+      isDriving && nitroActive -> 8.6f // nitro: camera recua (sensacao de velocidade)
       isDriving -> 6.8f
       player.posture == PlayerPosture.SWIMMING -> 5.6f
       isSitting -> 4.3f
@@ -2149,6 +2871,7 @@ class GameSimulation(
   private fun enterVehicleLocked(vehicleId: String) {
     val idx = vehicles.indexOfFirst { it.id == vehicleId }
     if (idx < 0) return
+    sprintHeld = false
     val v = vehicles[idx].copy(isOccupiedByPlayer = true, isTraffic = false)
     vehicles[idx] = v
     player = player.copy(
@@ -2159,7 +2882,14 @@ class GameSimulation(
       isSprinting = false,
       posture = PlayerPosture.DRIVING,
     )
-    showToast("Entrou em ${v.displayName}")
+    showToast(
+      when {
+        v.fuel <= 0f -> "Entrou em ${v.displayName} — tanque vazio! Abasteça num posto."
+        v.fuel < 15f -> "Entrou em ${v.displayName} — combustível na reserva!"
+        isSportsKind(v.kind) -> "Entrou em ${v.displayName}. Segure NITRO para turbinar!"
+        else -> "Entrou em ${v.displayName}"
+      }
+    )
   }
 
   private fun sitOnBenchLocked(benchId: String) {
@@ -2228,6 +2958,8 @@ class GameSimulation(
 
   private fun exitVehicleLocked() {
     sfx.stopEngine()
+    sprintHeld = false
+    nitroActive = false
     val activeId = player.vehicleId ?: return
     val idx = vehicles.indexOfFirst { it.id == activeId }
     if (idx >= 0) {
@@ -2397,7 +3129,16 @@ class GameSimulation(
       markers += MinimapMarker(center.x, center.z, MarkerKind.CITY)
     }
     for (shop in world.shops) {
-      markers += MinimapMarker(shop.doorPosition.x, shop.doorPosition.z, MarkerKind.SHOP)
+      val kind = when (shop.category) {
+        ShopCategory.CARS -> MarkerKind.DEALERSHIP
+        ShopCategory.HOUSES -> MarkerKind.HOUSE
+        else -> MarkerKind.SHOP
+      }
+      markers += MinimapMarker(shop.doorPosition.x, shop.doorPosition.z, kind)
+    }
+    for (house in world.houses) {
+      val kind = if (house.id == player.ownedHouseId) MarkerKind.HOME else MarkerKind.HOUSE
+      markers += MinimapMarker(house.door.x, house.door.z, kind)
     }
     for (v in vehicles) {
       if (!v.isOccupiedByPlayer) {
@@ -2431,7 +3172,11 @@ class GameSimulation(
       playerZ = player.position.z,
       playerYawDeg = player.yawDeg,
       cameraYawDeg = cameraYawDeg,
-      minimapShops = markers.filter { it.kind == MarkerKind.SHOP || it.kind == MarkerKind.MONUMENT || it.kind == MarkerKind.CITY },
+      minimapShops = markers.filter {
+        it.kind == MarkerKind.SHOP || it.kind == MarkerKind.MONUMENT ||
+          it.kind == MarkerKind.CITY || it.kind == MarkerKind.HOUSE ||
+          it.kind == MarkerKind.HOME || it.kind == MarkerKind.DEALERSHIP
+      },
       minimapVehicles = markers.filter { it.kind == MarkerKind.VEHICLE },
       minimapNpcs = markers.filter { it.kind == MarkerKind.NPC },
       minimapRemotePlayers = markers.filter { it.kind == MarkerKind.REMOTE_PLAYER },
@@ -2454,6 +3199,17 @@ class GameSimulation(
       weaponName = player.weapon.displayName,
       ammo = player.ammo,
       hasWeapon = player.weapon != WeaponKind.NONE,
+      bankBalance = player.bankBalance,
+      outfitId = player.outfitId,
+      ownedHouseName = world.houses.firstOrNull { it.id == player.ownedHouseId }?.name,
+      vehicleFuel = activeVehicle?.fuel ?: 100f,
+      vehicleNitro = activeVehicle?.nitro ?: 100f,
+      vehicleDamage = activeVehicle?.damage ?: 0f,
+      isSportsCar = activeVehicle?.let { isSportsKind(it.kind) } ?: false,
+      voiceMicOn = voiceManager.uiState().micOn,
+      voiceNearbyCount = voiceManager.uiState().nearbyCount,
+      voiceConnectedCount = voiceManager.uiState().connectedCount,
+      voiceUnavailable = voiceManager.uiState().unavailable,
     )
   }
 }

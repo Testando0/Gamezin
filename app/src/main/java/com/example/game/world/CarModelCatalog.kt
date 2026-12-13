@@ -33,5 +33,8 @@ object CarModelCatalog {
     "delivery" to CarModelSpec("car-delivery-body.rgm", "car-delivery-wheel-left.rgm", "car-delivery-wheel-right.rgm", 0.384f, 0.384f, 1.624f, -0.918f, 5.100f, 1.920f, 1.920f, 0.192f),
     "truck" to CarModelSpec("car-truck-body.rgm", "car-truck-wheel-left.rgm", "car-truck-wheel-right.rgm", 0.384f, 0.384f, 1.470f, -1.221f, 4.900f, 1.920f, 1.472f, 0.192f),
     "firetruck" to CarModelSpec("car-firetruck-body.rgm", "car-firetruck-wheel-left.rgm", "car-firetruck-wheel-right.rgm", 0.512f, 0.384f, 1.553f, -1.068f, 5.500f, 1.920f, 1.920f, 0.256f),
+    "suv-luxury" to CarModelSpec("car-suv-luxury-body.rgm", "car-suv-luxury-wheel-left.rgm", "car-suv-luxury-wheel-right.rgm", 0.384f, 0.384f, 1.267f, -1.186f, 4.600f, 1.920f, 1.504f, 0.160f),
+    "race" to CarModelSpec("car-race-body.rgm", "car-race-wheel-left.rgm", "car-race-wheel-right.rgm", 0.507f, 0.435f, 1.125f, -1.547f, 4.500f, 1.740f, 0.917f, 0.145f),
+    "race-future" to CarModelSpec("car-race-future-body.rgm", "car-race-future-wheel-left.rgm", "car-race-future-wheel-right.rgm", 0.435f, 0.435f, 1.020f, -1.608f, 4.600f, 1.740f, 0.917f, 0.290f),
   )
 }
