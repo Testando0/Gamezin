@@ -21,6 +21,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.ChatModal
+import com.example.ui.ElevatorModal
 import com.example.ui.CoverScreen
 import com.example.ui.GhostCitySurfaceView
 import com.example.ui.GlbImportGuideModal
@@ -111,6 +112,14 @@ class MainActivity : ComponentActivity() {
             onOpenChat = { gameViewModel.openModal(ActiveModal.CHAT) },
             onCameraDrag = gameViewModel.simulation::orbitCamera,
           )
+
+          if (hud.elevatorPanelOpen) {
+            ElevatorModal(
+              currentFloor = hud.elevatorFloor,
+              onSelectFloor = gameViewModel.simulation::chooseElevatorFloor,
+              onDismiss = gameViewModel.simulation::closeElevatorPanel,
+            )
+          }
 
           activeShop?.let { shop ->
             ShopModal(

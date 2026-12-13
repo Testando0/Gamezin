@@ -19,6 +19,18 @@ data class ModelPlacement(
   val y: Float = 0f,
 )
 
+/** Zona nadavel retangular (lago/rio): superficie em surfaceY. */
+data class WaterZone(
+  val name: String,
+  val minX: Float,
+  val maxX: Float,
+  val minZ: Float,
+  val maxZ: Float,
+  val surfaceY: Float,
+) {
+  fun contains(x: Float, z: Float): Boolean = x in minX..maxX && z in minZ..maxZ
+}
+
 data class CityArea(
   val name: String,
   val minX: Float,
@@ -125,6 +137,103 @@ fun GhostCityWorld.buildCountryExpansion() {
   place("road-electricity-pole.rgm", 330f, -14f, "rodovia-leste", collide = false)
   place("road-electricity-pole.rgm", -14f, -260f, "rodovia-norte", collide = false)
   place("road-electricity-pole.rgm", -14f, -350f, "rodovia-norte", collide = false)
+
+
+  // ---------- RIOS NADAVEIS (2.2) ----------
+  // Rio Aurora cruza a BR-430 leste em x=255; Rio Porto Alto cruza a
+  // BR-430 norte em z=-255. Ponte plana sobre a pista; a zona nadavel e
+  // dividida em dois trechos para ninguem nadar embaixo da ponte.
+  val waterColor = floatArrayOf(0.14f, 0.50f, 0.80f)
+  val deepColor = floatArrayOf(0.08f, 0.32f, 0.58f)
+  val sandColor = floatArrayOf(0.90f, 0.80f, 0.58f)
+  val bankGrass = floatArrayOf(0.24f, 0.46f, 0.26f)
+  val rockColor = floatArrayOf(0.48f, 0.50f, 0.54f)
+  val reedColor = floatArrayOf(0.30f, 0.62f, 0.34f)
+  val bridgeDeck = floatArrayOf(0.40f, 0.42f, 0.46f)
+
+  fun riverEast(cx: Float) {
+    // Leito, agua e margens (norte-sul)
+    addBox(cx, -0.22f, 0f, 17f, 0.3f, 392f, deepColor, MaterialKind.GLASS_STOREFRONT, hasCollider = false, blocksCamera = false)
+    addBox(cx, 0.05f, -99f, 15f, 0.12f, 182f, waterColor, MaterialKind.GLASS_STOREFRONT, emissive = 0.16f, hasCollider = false, blocksCamera = false)
+    addBox(cx, 0.05f, 99f, 15f, 0.12f, 182f, waterColor, MaterialKind.GLASS_STOREFRONT, emissive = 0.16f, hasCollider = false, blocksCamera = false)
+    addBox(cx, 0.05f, 0f, 15f, 0.12f, 16f, waterColor, MaterialKind.GLASS_STOREFRONT, emissive = 0.16f, hasCollider = false, blocksCamera = false)
+    for (side in listOf(-1f, 1f)) {
+      addBox(cx + side * 9.3f, 0.02f, 0f, 3.6f, 0.16f, 392f, sandColor, MaterialKind.PLAZA_TILE, hasCollider = false, blocksCamera = false)
+      addBox(cx + side * 13.5f, -0.02f, 0f, 5f, 0.14f, 392f, bankGrass, MaterialKind.GRASS_FOLIAGE, hasCollider = false, blocksCamera = false)
+    }
+    // Ponte da BR-430 sobre o rio
+    addBox(cx, 0.16f, 0f, 30f, 0.14f, 15f, bridgeDeck, MaterialKind.PLAZA_TILE, hasCollider = false, blocksCamera = false)
+    addBox(cx, 0.24f, 0f, 30f, 0.03f, 12f, asphalt, MaterialKind.ASPHALT_ROAD, hasCollider = false, blocksCamera = false)
+    for (side in listOf(-1f, 1f)) {
+      addBox(cx, 0.85f, side * 7.1f, 30f, 0.55f, 0.35f, signPost, MaterialKind.CAR_METALLIC, hasCollider = false, blocksCamera = false)
+      addBox(cx, 0.45f, side * 7.1f, 30f, 0.5f, 0.3f, bridgeDeck, MaterialKind.PLAZA_TILE, hasCollider = false, blocksCamera = false)
+    }
+    for (px in listOf(cx - 5f, cx + 5f)) {
+      addBox(px, 0.1f, -6.4f, 1.1f, 1.4f, 1.1f, rockColor, MaterialKind.PLAZA_TILE)
+      addBox(px, 0.1f, 6.4f, 1.1f, 1.4f, 1.1f, rockColor, MaterialKind.PLAZA_TILE)
+    }
+    // Pedras, juncos e arvores nas margens + pier de madeira
+    var rz = -170f
+    var rSeed = 0
+    while (rz <= 170f) {
+      rSeed++
+      if (kotlin.math.abs(rz) > 14f) {
+        val side = if (rSeed % 2 == 0) -1f else 1f
+        addBox(cx + side * 8.2f, 0.22f, rz, 1.3f, 0.7f, 1.1f, rockColor, MaterialKind.PLAZA_TILE, yawDeg = (rSeed * 37 % 60).toFloat(), hasCollider = false, blocksCamera = false)
+        addBox(cx - side * 7.6f, 0.45f, rz + 3f, 0.5f, 1.1f, 0.5f, reedColor, MaterialKind.GRASS_FOLIAGE, hasCollider = false, blocksCamera = false)
+        if (rSeed % 3 == 0) {
+          place(if (rSeed % 2 == 0) "kc-buriti.rgm" else "kc-ipe-amarelo.rgm", cx + side * 14.5f, rz + 6f, "rio-aurora")
+        }
+      }
+      rz += 17f
+    }
+    addBox(cx - 10.5f, 0.32f, 34f, 7f, 0.22f, 2.4f, floatArrayOf(0.48f, 0.32f, 0.20f), MaterialKind.WOOD_BARK, hasCollider = false, blocksCamera = false)
+    highwaySign(cx - 17f, -9.5f, 0f)
+    waterZones += WaterZone("Rio Aurora", cx - 7.5f, cx + 7.5f, -190f, -8f, 0.12f)
+    waterZones += WaterZone("Rio Aurora", cx - 7.5f, cx + 7.5f, 8f, 190f, 0.12f)
+  }
+
+  fun riverNorth(cz: Float) {
+    addBox(0f, -0.22f, cz, 392f, 0.3f, 17f, deepColor, MaterialKind.GLASS_STOREFRONT, hasCollider = false, blocksCamera = false)
+    addBox(-99f, 0.05f, cz, 182f, 0.12f, 15f, waterColor, MaterialKind.GLASS_STOREFRONT, emissive = 0.16f, hasCollider = false, blocksCamera = false)
+    addBox(99f, 0.05f, cz, 182f, 0.12f, 15f, waterColor, MaterialKind.GLASS_STOREFRONT, emissive = 0.16f, hasCollider = false, blocksCamera = false)
+    addBox(0f, 0.05f, cz, 16f, 0.12f, 15f, waterColor, MaterialKind.GLASS_STOREFRONT, emissive = 0.16f, hasCollider = false, blocksCamera = false)
+    for (side in listOf(-1f, 1f)) {
+      addBox(0f, 0.02f, cz + side * 9.3f, 392f, 0.16f, 3.6f, sandColor, MaterialKind.PLAZA_TILE, hasCollider = false, blocksCamera = false)
+      addBox(0f, -0.02f, cz + side * 13.5f, 392f, 0.14f, 5f, bankGrass, MaterialKind.GRASS_FOLIAGE, hasCollider = false, blocksCamera = false)
+    }
+    addBox(0f, 0.16f, cz, 15f, 0.14f, 30f, bridgeDeck, MaterialKind.PLAZA_TILE, hasCollider = false, blocksCamera = false)
+    addBox(0f, 0.24f, cz, 12f, 0.03f, 30f, asphalt, MaterialKind.ASPHALT_ROAD, hasCollider = false, blocksCamera = false)
+    for (side in listOf(-1f, 1f)) {
+      addBox(side * 7.1f, 0.85f, cz, 0.35f, 0.55f, 30f, signPost, MaterialKind.CAR_METALLIC, hasCollider = false, blocksCamera = false)
+      addBox(side * 7.1f, 0.45f, cz, 0.3f, 0.5f, 30f, bridgeDeck, MaterialKind.PLAZA_TILE, hasCollider = false, blocksCamera = false)
+    }
+    for (pz in listOf(cz - 5f, cz + 5f)) {
+      addBox(-6.4f, 0.1f, pz, 1.1f, 1.4f, 1.1f, rockColor, MaterialKind.PLAZA_TILE)
+      addBox(6.4f, 0.1f, pz, 1.1f, 1.4f, 1.1f, rockColor, MaterialKind.PLAZA_TILE)
+    }
+    var rx = -170f
+    var rSeed = 0
+    while (rx <= 170f) {
+      rSeed++
+      if (kotlin.math.abs(rx) > 14f) {
+        val side = if (rSeed % 2 == 0) -1f else 1f
+        addBox(rx, 0.22f, cz + side * 8.2f, 1.1f, 0.7f, 1.3f, rockColor, MaterialKind.PLAZA_TILE, yawDeg = (rSeed * 41 % 60).toFloat(), hasCollider = false, blocksCamera = false)
+        addBox(rx + 3f, 0.45f, cz - side * 7.6f, 0.5f, 1.1f, 0.5f, reedColor, MaterialKind.GRASS_FOLIAGE, hasCollider = false, blocksCamera = false)
+        if (rSeed % 3 == 0) {
+          place(if (rSeed % 2 == 0) "sub-tree-large.rgm" else "kc-ipe-amarelo.rgm", rx + 6f, cz + side * 14.5f, "rio-porto-alto")
+        }
+      }
+      rx += 17f
+    }
+    addBox(34f, 0.32f, cz + 10.5f, 2.4f, 0.22f, 7f, floatArrayOf(0.48f, 0.32f, 0.20f), MaterialKind.WOOD_BARK, hasCollider = false, blocksCamera = false)
+    highwaySign(9.5f, cz + 17f, 90f)
+    waterZones += WaterZone("Rio Porto Alto", -190f, -8f, cz - 7.5f, cz + 7.5f, 0.12f)
+    waterZones += WaterZone("Rio Porto Alto", 8f, 190f, cz - 7.5f, cz + 7.5f, 0.12f)
+  }
+
+  riverEast(255f)
+  riverNorth(-255f)
 
   // ---------- VILA AURORA (leste, cidade brasileira) ----------
   val vaX = 430f
@@ -326,4 +435,6 @@ fun GhostCityWorld.buildCountryExpansion() {
   // Areas das rodovias (depois das cidades: cidade tem prioridade)
   cityAreas += CityArea("Rodovia Aurora • BR-430", 150f, 350f, -16f, 16f)
   cityAreas += CityArea("Rodovia Porto Alto • BR-430", -16f, 16f, -350f, -150f)
+  cityAreas += CityArea("Rio Aurora", 240f, 270f, -195f, 195f)
+  cityAreas += CityArea("Rio Porto Alto", -195f, 195f, -270f, -240f)
 }

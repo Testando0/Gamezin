@@ -217,6 +217,40 @@ class SoundEffectsEngine {
     }
   }
 
+  /** Ding classico de elevador (dois tons sine suaves). */
+  fun playElevatorDing() {
+    playToneBuffer(durationSec = 0.85f) { t, _ ->
+      val first = sin(2.0 * PI * 1046.5 * t) * exp(-t * 5.5)
+      val second = if (t > 0.16) sin(2.0 * PI * 1568.0 * (t - 0.16)) * exp(-(t - 0.16) * 6.5) else 0.0
+      ((first + second * 0.8) * 0.26).toFloat()
+    }
+  }
+
+  /** Portas do elevador deslizando (ruido filtrado + clique final). */
+  fun playElevatorDoor() {
+    val random = Random(System.nanoTime())
+    var lp = 0.0
+    playToneBuffer(durationSec = 1.05f) { t, env ->
+      val white = random.nextDouble(-1.0, 1.0)
+      lp += 0.08 * (white - lp)
+      val slide = lp * 1.5 * sin(PI * (t / 1.05).coerceIn(0.0, 1.0))
+      val click = if (t > 0.92) sin(2.0 * PI * 320.0 * (t - 0.92)) * exp(-(t - 0.92) * 40.0) * 0.35 else 0.0
+      softClip((slide + click) * env)
+    }
+  }
+
+  /** Respingo de agua ao entrar/sair/nadar. */
+  fun playSplash() {
+    val random = Random(System.nanoTime())
+    var lp = 0.0
+    playToneBuffer(durationSec = 0.5f) { t, _ ->
+      val white = random.nextDouble(-1.0, 1.0)
+      lp += 0.35 * (white - lp)
+      val droplets = sin(2.0 * PI * (900.0 + 500.0 * sin(t * 30.0)) * t) * 0.05 * exp(-t * 8.0)
+      softClip(lp * 1.3 * exp(-t * 6.0) + droplets)
+    }
+  }
+
   private data class ShotParams(
     val duration: Float,
     val crackGain: Double,

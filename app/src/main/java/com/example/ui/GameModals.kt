@@ -939,6 +939,83 @@ fun GlbImportGuideModal(onDismiss: () -> Unit) {
   }
 }
 
+/** Painel do elevador: escolher andar de dentro da cabine (2.2). */
+@Composable
+fun ElevatorModal(
+  currentFloor: Int,
+  onSelectFloor: (Int) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  ModalScrim(onDismiss = onDismiss) {
+    Surface(
+      color = HudSurfaceElevated,
+      shape = RoundedCornerShape(18.dp),
+      modifier = Modifier
+        .widthIn(max = 380.dp)
+        .fillMaxWidth(0.88f)
+        .border(1.5.dp, RedgovGold.copy(alpha = 0.65f), RoundedCornerShape(18.dp)),
+    ) {
+      Column(modifier = Modifier.padding(18.dp)) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column {
+            Text("Elevador", color = HudTextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            Text("Residencial Redland", color = HudTextSecondary, fontSize = 12.sp)
+          }
+          Surface(color = Color(0xFF10131C), shape = RoundedCornerShape(10.dp)) {
+            Text(
+              text = if (currentFloor == 0) "T" else currentFloor.toString(),
+              color = RedgovGold,
+              fontSize = 24.sp,
+              fontWeight = FontWeight.ExtraBold,
+              modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            )
+          }
+        }
+        Spacer(modifier = Modifier.height(14.dp))
+        val floors = listOf(
+          5 to "5º andar — Seu apartamento",
+          3 to "3º andar — Corredor",
+          0 to "Térreo — Lobby e portaria",
+        )
+        for ((floor, label) in floors) {
+          val isCurrent = floor == currentFloor
+          Button(
+            onClick = { onSelectFloor(floor) },
+            enabled = !isCurrent,
+            colors = ButtonDefaults.buttonColors(
+              containerColor = if (isCurrent) Color(0xFF2A3040) else RedgovGold,
+              disabledContainerColor = Color(0xFF2A3040),
+            ),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(52.dp)
+              .testTag("elevator_floor_$floor"),
+          ) {
+            Text(
+              text = if (isCurrent) "$label • você está aqui" else label,
+              color = if (isCurrent) HudTextSecondary else Color(0xFF1A1405),
+              fontSize = 14.sp,
+              fontWeight = FontWeight.Bold,
+            )
+          }
+          Spacer(modifier = Modifier.height(9.dp))
+        }
+        OutlinedButton(
+          onClick = onDismiss,
+          modifier = Modifier.fillMaxWidth().height(44.dp),
+        ) {
+          Text("Fechar painel", color = HudTextPrimary, fontSize = 13.sp)
+        }
+      }
+    }
+  }
+}
+
 @Composable
 private fun ModalScrim(
   onDismiss: () -> Unit,

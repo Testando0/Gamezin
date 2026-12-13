@@ -1,6 +1,7 @@
 package com.example.game.simulation
 
 import com.example.engine.graphics.GraphicsPreset
+import com.example.engine.math.AABB
 import com.example.engine.math.Vec3
 import com.example.engine.math.clamp
 import com.example.engine.math.lerp
@@ -9,6 +10,9 @@ import com.example.engine.math.lerpVec3
 import com.example.engine.math.wrapAngleDeg
 import com.example.game.audio.SoundEffectsEngine
 import com.example.game.model.ContextualAction
+import com.example.game.model.ElevatorLayout
+import com.example.game.model.ElevatorPhase
+import com.example.game.model.ElevatorState
 import com.example.game.model.HudSnapshot
 import com.example.game.model.InteractKind
 import com.example.game.model.InventoryItem
@@ -61,6 +65,7 @@ class GameSimulation(
     val cameraTarget: Vec3,
     val graphicsPreset: GraphicsPreset,
     val elapsedTime: Float,
+    val elevator: ElevatorState = ElevatorState(),
   )
 
   private val stateLock = Any()
@@ -104,6 +109,21 @@ class GameSimulation(
   private var jobTarget = Vec3.ZERO
   private var jobReward = 0
   private var jobLabel = ""
+
+  // Elevador do Residencial Redland (2.2): cabine, portas e andares
+  private var elevator = ElevatorState()
+  private var elevatorPendingFloor = 0
+  private var elevatorOpenWait = 0f
+  private var elevatorMoveTimer = 0f
+  private var elevatorMoveDuration = 1f
+  private var elevatorFromFloor = 0
+  private var elevatorFromCenter = ElevatorLayout.dockCenter(0)
+  private var elevatorRiding = false
+  private var elevatorPlayerOffset = Vec3.ZERO
+  private var elevatorPanelOpen = false
+  // Natacao (2.2)
+  private var isSwimmingState = false
+  private var waterToastCooldown = 0f
 
   private var toastText: String? = null
   private var toastTimer = 0f
@@ -511,6 +531,10 @@ class GameSimulation(
   fun shootWeapon() {
     synchronized(stateLock) {
       if (player.vehicleId != null || player.benchId != null) return
+      if (isSwimmingState) {
+        showToast("Não dá para atirar nadando!")
+        return
+      }
       val weapon = player.weapon
       if (weapon == WeaponKind.NONE) {
         showToast("Sem arma! Compre na Loja de Armas Redland (Zona Sul).")
@@ -686,22 +710,231 @@ class GameSimulation(
   }
 
 
+  // ================= ELEVADOR (2.2) =================
+
+  private fun playerInsideCabin(margin: Float = 0f): Boolean {
+    val c = elevator.cabinCenter
+    return player.vehicleId == null &&
+      player.position.x >= c.x - ElevatorLayout.CABIN_HALF_X - margin &&
+      player.position.x <= c.x + ElevatorLayout.CABIN_HALF_X + margin &&
+      player.position.z >= 46f - ElevatorLayout.CABIN_HALF_Z - margin &&
+      player.position.z <= 46f + ElevatorLayout.CABIN_HALF_Z + margin
+  }
+
+  private fun playerInDoorway(): Boolean {
+    val entranceX = elevator.cabinCenter.x - ElevatorLayout.CABIN_HALF_X
+    return player.vehicleId == null &&
+      abs(player.position.x - entranceX) < 0.85f &&
+      player.position.z in 44.4f..47.6f
+  }
+
+  private fun callElevatorLocked(floor: Int) {
+    if (playerInsideCabin()) {
+      showToast("Você já está na cabine. Use o painel para escolher o andar.")
+      return
+    }
+    when (elevator.phase) {
+      ElevatorPhase.MOVING -> showToast("Elevador a caminho do ${ElevatorLayout.floorLabel(elevator.targetFloor)}...")
+      ElevatorPhase.OPENING, ElevatorPhase.OPEN -> {
+        if (elevator.floor == floor) {
+          elevatorOpenWait = 0f
+          showToast("Elevador aberto — entre na cabine!")
+        } else {
+          elevatorPendingFloor = floor
+          elevator = elevator.copy(phase = ElevatorPhase.CLOSING, targetFloor = floor)
+          sfx.playElevatorDoor()
+          showToast("Elevador vindo para o ${ElevatorLayout.floorLabel(floor)}...")
+        }
+      }
+      ElevatorPhase.CLOSING -> {
+        elevatorPendingFloor = floor
+        elevator = elevator.copy(targetFloor = floor)
+        showToast("Elevador vindo para o ${ElevatorLayout.floorLabel(floor)}...")
+      }
+      ElevatorPhase.IDLE_CLOSED -> {
+        if (elevator.floor == floor) {
+          elevator = elevator.copy(phase = ElevatorPhase.OPENING)
+          sfx.playElevatorDing()
+          sfx.playElevatorDoor()
+        } else {
+          elevatorPendingFloor = floor
+          startElevatorMoveLocked(floor)
+          showToast("Elevador vindo para o ${ElevatorLayout.floorLabel(floor)}...")
+        }
+      }
+    }
+  }
+
+  fun chooseElevatorFloor(floor: Int) {
+    synchronized(stateLock) {
+      elevatorPanelOpen = false
+      if (!playerInsideCabin()) {
+        showToast("Entre na cabine para escolher o andar.")
+      } else if (elevator.phase == ElevatorPhase.MOVING || elevator.phase == ElevatorPhase.CLOSING) {
+        showToast("Aguarde o elevador parar.")
+      } else if (floor == elevator.floor) {
+        showToast("Você já está no ${ElevatorLayout.floorLabel(floor)}.")
+      } else {
+        elevatorPendingFloor = floor
+        elevator = elevator.copy(phase = ElevatorPhase.CLOSING, targetFloor = floor)
+        sfx.playElevatorDoor()
+        val dir = if (floor > elevator.floor) "Subindo" else "Descendo"
+        showToast("$dir para o ${ElevatorLayout.floorLabel(floor)}...")
+      }
+    }
+    pushHudNow()
+  }
+
+  fun closeElevatorPanel() {
+    synchronized(stateLock) { elevatorPanelOpen = false }
+    pushHudNow()
+  }
+
+  private fun startElevatorMoveLocked(targetFloor: Int) {
+    elevatorFromFloor = elevator.floor
+    elevatorFromCenter = elevator.cabinCenter
+    elevatorMoveTimer = 0f
+    elevatorMoveDuration = 2.4f + 1.15f * abs(targetFloor - elevator.floor)
+    elevatorRiding = playerInsideCabin()
+    if (elevatorRiding) {
+      elevatorPlayerOffset = player.position - elevator.cabinCenter
+    }
+    elevator = elevator.copy(
+      phase = ElevatorPhase.MOVING,
+      targetFloor = targetFloor,
+      doorOpen = 0f,
+    )
+  }
+
+  private fun updateElevator(dt: Float) {
+    when (elevator.phase) {
+      ElevatorPhase.IDLE_CLOSED -> Unit
+      ElevatorPhase.OPENING -> {
+        val open = (elevator.doorOpen + dt / 1.15f).coerceAtMost(1f)
+        elevator = elevator.copy(
+          doorOpen = open,
+          phase = if (open >= 1f) ElevatorPhase.OPEN else ElevatorPhase.OPENING,
+        )
+        if (open >= 1f) elevatorOpenWait = 0f
+      }
+      ElevatorPhase.OPEN -> {
+        elevatorOpenWait += dt
+        val waitingPickup = elevatorPendingFloor != elevator.floor && !playerInsideCabin()
+        if (waitingPickup && elevatorOpenWait > 1.0f) {
+          elevator = elevator.copy(phase = ElevatorPhase.CLOSING, targetFloor = elevatorPendingFloor)
+          sfx.playElevatorDoor()
+        } else if (!playerInsideCabin() && !playerInDoorway() && elevatorOpenWait > 8f) {
+          elevator = elevator.copy(phase = ElevatorPhase.CLOSING, targetFloor = elevator.floor)
+          sfx.playElevatorDoor()
+        }
+      }
+      ElevatorPhase.CLOSING -> {
+        if (playerInDoorway()) {
+          // Sensor de porta: reabre se alguem estiver na entrada
+          elevator = elevator.copy(phase = ElevatorPhase.OPENING)
+          sfx.playElevatorDoor()
+        } else {
+          val open = (elevator.doorOpen - dt / 1.15f).coerceAtLeast(0f)
+          elevator = elevator.copy(doorOpen = open)
+          if (open <= 0f) {
+            if (elevatorPendingFloor != elevator.floor) {
+              startElevatorMoveLocked(elevatorPendingFloor)
+            } else {
+              elevator = elevator.copy(phase = ElevatorPhase.IDLE_CLOSED)
+            }
+          }
+        }
+      }
+      ElevatorPhase.MOVING -> {
+        elevatorMoveTimer += dt
+        val t = clamp(elevatorMoveTimer / elevatorMoveDuration, 0f, 1f)
+        val smooth = t * t * (3f - 2f * t)
+        val dest = ElevatorLayout.dockCenter(elevator.targetFloor)
+        val shakeY = sin(elapsedTime * 31f) * 0.012f * sin(t * PI.toFloat())
+        val center = Vec3(
+          lerp(elevatorFromCenter.x, dest.x, smooth),
+          shakeY,
+          lerp(elevatorFromCenter.z, dest.z, smooth),
+        )
+        elevator = elevator.copy(
+          cabinCenter = center,
+          displayFloor = lerp(elevatorFromFloor.toFloat(), elevator.targetFloor.toFloat(), smooth),
+        )
+        if (elevatorRiding) {
+          player = player.copy(
+            position = Vec3(
+              center.x + elevatorPlayerOffset.x,
+              max(0f, center.y),
+              center.z + elevatorPlayerOffset.z,
+            ),
+            velocity = Vec3.ZERO,
+            posture = PlayerPosture.IDLE,
+            isGrounded = true,
+          )
+        }
+        if (t >= 1f) {
+          val arrived = elevator.targetFloor
+          elevator = elevator.copy(
+            floor = arrived,
+            phase = ElevatorPhase.OPENING,
+            cabinCenter = dest,
+            displayFloor = arrived.toFloat(),
+          )
+          elevatorPendingFloor = arrived
+          elevatorRiding = false
+          sfx.playElevatorDing()
+          sfx.playElevatorDoor()
+          showToast("Elevador: ${ElevatorLayout.floorLabel(arrived)}")
+        }
+      }
+    }
+  }
+
+  /** Colisores dinamicos da cabine/portas do elevador. */
+  private fun elevatorColliders(): List<AABB> {
+    val out = ArrayList<AABB>()
+    val c = elevator.cabinCenter
+    // Paredes da cabine (fundo leste + laterais norte/sul)
+    out += AABB(c.x + 1.32f, 0f, 44.35f, c.x + 1.78f, 3.1f, 47.65f)
+    out += AABB(c.x - 1.65f, 0f, 44.12f, c.x + 1.65f, 3.1f, 44.52f)
+    out += AABB(c.x - 1.65f, 0f, 47.48f, c.x + 1.65f, 3.1f, 47.88f)
+    // Portas deslizantes da cabine (fecham a entrada oeste)
+    val entranceX = c.x - ElevatorLayout.CABIN_HALF_X
+    val openHalf = ElevatorLayout.DOOR_HALF_Z * elevator.doorOpen
+    if (elevator.doorOpen < 0.98f) {
+      out += AABB(entranceX - 0.20f, 0f, 44.45f, entranceX + 0.20f, 3.0f, 46f - openHalf)
+      out += AABB(entranceX - 0.20f, 0f, 46f + openHalf, entranceX + 0.20f, 3.0f, 47.55f)
+    }
+    // Poco vazio nos halls onde a cabine nao esta: bloqueia a abertura
+    for (floor in ElevatorLayout.floors) {
+      val dock = ElevatorLayout.dockCenter(floor)
+      val cabinHere = elevator.phase != ElevatorPhase.MOVING && elevator.floor == floor
+      if (!cabinHere) {
+        val ex = dock.x - ElevatorLayout.CABIN_HALF_X
+        out += AABB(ex - 0.28f, 0f, 44.45f, ex + 0.28f, 3.1f, 47.55f)
+      }
+    }
+    return out
+  }
+
   private fun useInteractPointLocked(pointId: String) {
+    if (pointId == "elevador_painel") {
+      if (playerInsideCabin() && elevator.phase != ElevatorPhase.MOVING) {
+        elevatorPanelOpen = true
+      } else {
+        showToast("Entre na cabine do elevador primeiro.")
+      }
+      return
+    }
     val point = world.interactPoints.firstOrNull { it.id == pointId } ?: return
     when (point.kind) {
-      InteractKind.ELEVATOR_UP -> {
-        player = player.copy(
-          position = Vec3(27f, getGroundHeight(27f, 49f), 49f),
-          velocity = Vec3.ZERO, yawDeg = 270f, posture = PlayerPosture.IDLE,
-        )
-        showToast("Elevador: 5º andar — seu apartamento. Bem-vindo em casa!")
-      }
-      InteractKind.ELEVATOR_DOWN -> {
-        player = player.copy(
-          position = Vec3(4.6f, getGroundHeight(4.6f, 46f), 46f),
-          velocity = Vec3.ZERO, yawDeg = 270f, posture = PlayerPosture.IDLE,
-        )
-        showToast("Elevador: térreo — lobby do Residencial Redland.")
+      InteractKind.ELEVATOR_CALL -> {
+        val floor = when (point.id) {
+          "elevador_chamar_3" -> 3
+          "elevador_chamar_5" -> 5
+          else -> 0
+        }
+        callElevatorLocked(floor)
       }
       InteractKind.SLEEP_BED -> {
         player = player.copy(
@@ -830,7 +1063,7 @@ class GameSimulation(
 
   fun step(dt: Float): RenderFrame {
     synchronized(stateLock) {
-      if (!isPaused && _activeShop.value == null) {
+      if (!isPaused && _activeShop.value == null && !elevatorPanelOpen) {
         elapsedTime += dt
         if (toastTimer > 0f) {
           toastTimer -= dt
@@ -840,6 +1073,8 @@ class GameSimulation(
         if (player.shootTimer > 0f) {
           player = player.copy(shootTimer = max(0f, player.shootTimer - dt))
         }
+        if (waterToastCooldown > 0f) waterToastCooldown -= dt
+        updateElevator(dt)
         updatePlayer(dt)
         updateJobLocked()
         updateVehicles(dt)
@@ -875,6 +1110,7 @@ class GameSimulation(
         cameraTarget = smoothCamTarget,
         graphicsPreset = graphicsPreset,
         elapsedTime = elapsedTime,
+        elevator = elevator,
       )
     }
   }
@@ -995,8 +1231,11 @@ class GameSimulation(
     val moveVecZ = camRightZ * joyX + camFwdZ * joyY
     val inputMag = sqrt(moveVecX * moveVecX + moveVecZ * moveVecZ).coerceAtMost(1f)
 
+    val zoneHere = world.waterZones.firstOrNull { it.contains(player.position.x, player.position.z) }
+    val swimmingHere = zoneHere != null && player.position.y < zoneHere.surfaceY + 0.35f
     val sprinting = sprintHeld && inputMag > 0.25f && !player.isCrouching && !player.isProne && player.hunger > 3f
     val maxSpeed = when {
+      swimmingHere -> if (sprinting) 3.6f else 2.7f
       player.isProne -> 1.7f
       player.isCrouching -> 2.8f
       sprinting -> 7.6f
@@ -1018,24 +1257,44 @@ class GameSimulation(
 
     var vy = player.velocity.y
     var grounded = player.isGrounded
-    if (jumpQueued && grounded && !player.isProne) {
+    if (jumpQueued && swimmingHere) {
+      // Impulso de golfinho para sair/subir na margem
+      vy = 3.4f
+      grounded = false
+      sfx.playSplash()
+    } else if (jumpQueued && grounded && !player.isProne) {
       vy = 6.8f
       grounded = false
       sfx.playJump()
     }
     jumpQueued = false
 
-    vy -= 18.5f * dt
+    vy -= (if (swimmingHere) 7.5f else 18.5f) * dt
     var nextX = player.position.x + vx * dt
     var nextY = player.position.y + vy * dt
     var nextZ = player.position.z + vz * dt
 
     val groundY = getGroundHeight(nextX, nextZ)
-    if (nextY <= groundY) {
+    val zoneNext = world.waterZones.firstOrNull { it.contains(nextX, nextZ) }
+    val swimmingNext = zoneNext != null && nextY < zoneNext.surfaceY + 0.35f
+    if (swimmingNext && zoneNext != null) {
+      // Flutuacao: corpo submerso, cabeca e ombros fora da agua
+      val swimY = zoneNext.surfaceY - 0.30f + sin(elapsedTime * 2.4f) * 0.045f
+      nextY = lerp(nextY, swimY, clamp(dt * 5f, 0f, 1f))
+      vy = 0f
+      grounded = false
+    } else if (nextY <= groundY) {
       nextY = groundY
       vy = 0f
       grounded = true
     }
+    if (swimmingNext && !isSwimmingState && zoneNext != null) {
+      sfx.playSplash()
+      showToast("Nadando no ${zoneNext.name}! Ande até a margem para sair.")
+    } else if (!swimmingNext && isSwimmingState) {
+      sfx.playSplash()
+    }
+    isSwimmingState = swimmingNext
 
     // Limites do pais (Redland + Vila Aurora + Porto Alto)
     nextX = clamp(nextX, -WORLD_BOUND, WORLD_BOUND)
@@ -1052,6 +1311,22 @@ class GameSimulation(
       }
     }
 
+    // Colisores dinamicos do elevador (cabine, portas, poco vazio)
+    for (box in elevatorColliders()) {
+      val resolved = box.resolveCircleXZ(nextX, nextZ, charRadius, nextY, nextY + charHeight)
+      if (resolved != null) {
+        nextX = resolved.x
+        nextZ = resolved.y
+      }
+    }
+    if (elevator.phase == ElevatorPhase.MOVING && elevatorRiding) {
+      // Ninguem sai da cabine em viagem
+      nextX = clamp(nextX, elevator.cabinCenter.x - 1.12f, elevator.cabinCenter.x + 1.12f)
+      nextZ = clamp(nextZ, 44.88f, 47.12f)
+      nextY = max(0f, elevator.cabinCenter.y)
+      elevatorPlayerOffset = Vec3(nextX - elevator.cabinCenter.x, 0f, nextZ - elevator.cabinCenter.z)
+    }
+
     // Collide softly against parked/slow vehicles
     for (v in vehicles) {
       val dx = nextX - v.position.x
@@ -1065,6 +1340,7 @@ class GameSimulation(
     }
 
     val posture = when {
+      isSwimmingState -> PlayerPosture.SWIMMING
       !grounded -> PlayerPosture.JUMP
       eatTimer > 0f && inputMag < 0.1f -> PlayerPosture.EATING
       player.isProne -> PlayerPosture.PRONE
@@ -1080,7 +1356,9 @@ class GameSimulation(
       yawDeg = yaw,
       posture = posture,
       isGrounded = grounded,
-      isSprinting = sprinting,
+      isSprinting = sprinting && !isSwimmingState,
+      isCrouching = if (isSwimmingState) false else player.isCrouching,
+      isProne = if (isSwimmingState) false else player.isProne,
       eatingTimer = eatTimer,
       animTime = player.animTime + dt,
     )
@@ -1117,6 +1395,15 @@ class GameSimulation(
           speed *= (1f - 4.2f * dt).coerceAtLeast(0f)
         }
         speed = clamp(speed, -10f, 27f) // Max ~97 km/h
+        val vehicleZone = world.waterZones.firstOrNull { it.contains(v.position.x, v.position.z) }
+        if (vehicleZone != null) {
+          // Carro na agua: arrasto pesado ate voltar para a margem/ponte
+          speed *= (1f - 2.6f * dt).coerceAtLeast(0f)
+          if (waterToastCooldown <= 0f) {
+            waterToastCooldown = 6f
+            showToast("Carro no ${vehicleZone.name}! Volte para a margem ou para a ponte.")
+          }
+        }
 
         // Turn rate proportional to speed & steering angle
         val speedFactor = (abs(speed) / 8f).coerceIn(0f, 1.15f)
@@ -1690,6 +1977,7 @@ class GameSimulation(
 
   private fun updateHungerAndHealth(dt: Float) {
     val decayRate = when (player.posture) {
+      PlayerPosture.SWIMMING -> 1.10f
       PlayerPosture.RUN -> 1.35f
       PlayerPosture.WALK, PlayerPosture.JUMP -> 0.55f
       PlayerPosture.SITTING -> 0.14f
@@ -1725,6 +2013,7 @@ class GameSimulation(
     val isSitting = player.benchId != null
     val focusHeight = when {
       isDriving -> 1.45f
+      player.posture == PlayerPosture.SWIMMING -> 0.95f
       isSitting -> 1.15f
       player.isProne -> 0.50f
       player.isCrouching -> 1.05f
@@ -1733,6 +2022,7 @@ class GameSimulation(
     val desiredTarget = Vec3(player.position.x, player.position.y + focusHeight, player.position.z)
     val desiredArmDist = when {
       isDriving -> 6.8f
+      player.posture == PlayerPosture.SWIMMING -> 5.6f
       isSitting -> 4.3f
       else -> 4.9f
     }
@@ -1868,6 +2158,11 @@ class GameSimulation(
       return ContextualAction.StandUpFromBench(player.benchId!!)
     }
 
+    // Painel interno do elevador (dentro da cabine)
+    if (playerInsideCabin() && elevator.phase != ElevatorPhase.MOVING) {
+      return ContextualAction.UseInteractPoint("elevador_painel", "ESCOLHER ANDAR")
+    }
+
     // Check proximity to shop clerks (behind counter, within 4.4m)
     for (shop in world.shops) {
       val dist = player.position.xzDistanceTo(shop.clerkPosition)
@@ -1915,6 +2210,18 @@ class GameSimulation(
   }
 
   private fun detectCurrentArea(): String {
+    val px0 = player.position.x
+    val pz0 = player.position.z
+    if (isSwimmingState) {
+      val zone = world.waterZones.firstOrNull { it.contains(px0, pz0) }
+      if (zone != null) return "${zone.name} • Nadando"
+    }
+    if (playerInsideCabin() || elevator.phase == ElevatorPhase.MOVING) {
+      return "Elevador • ${ElevatorLayout.floorLabel(elevator.displayFloor.toInt())}"
+    }
+    if (px0 in 13f..31f && pz0 in 38f..50f) return "Apartamento • 5º andar"
+    if (px0 in 40f..54f && pz0 in 40f..52f) return "Residencial Redland • 3º andar"
+    if (px0 in -8f..8f && pz0 in 40f..52f) return "Residencial Redland • Térreo"
     for (shop in world.shops) {
       if (shop.interiorBounds.containsXZ(player.position.x, player.position.z)) {
         return shop.name
@@ -1952,6 +2259,24 @@ class GameSimulation(
     val ax = abs(x)
     val az = abs(z)
     return if (ax < 24.5f && az < 24.5f) 0.14f else 0.04f
+  }
+
+  private fun elevatorHudLabel(): String? {
+    val nearDock = ElevatorLayout.floors.any { floor ->
+      val dock = ElevatorLayout.dockCenter(floor)
+      player.position.xzDistanceTo(Vec3(dock.x - ElevatorLayout.CABIN_HALF_X, 0f, 46f)) < 9f
+    }
+    if (!nearDock && !playerInsideCabin() && elevator.phase != ElevatorPhase.MOVING) return null
+    val shownFloor = elevator.displayFloor.toInt()
+    val state = when (elevator.phase) {
+      ElevatorPhase.IDLE_CLOSED -> "portas fechadas"
+      ElevatorPhase.OPENING -> "portas abrindo"
+      ElevatorPhase.OPEN -> "portas abertas"
+      ElevatorPhase.CLOSING -> "portas fechando"
+      ElevatorPhase.MOVING ->
+        if (elevator.targetFloor > elevatorFromFloor) "subindo" else "descendo"
+    }
+    return "Elevador • ${ElevatorLayout.floorLabel(shownFloor)} • $state"
   }
 
   private fun showToast(message: String) {
@@ -2023,6 +2348,10 @@ class GameSimulation(
       currentRoom = currentRoom,
       remotePlayers = remotePlayers.values.toList(),
       chatMessages = chatMessages.toList(),
+      elevatorLabel = elevatorHudLabel(),
+      elevatorPanelOpen = elevatorPanelOpen,
+      elevatorFloor = elevator.floor,
+      isSwimming = isSwimmingState,
       weaponName = player.weapon.displayName,
       ammo = player.ammo,
       hasWeapon = player.weapon != WeaponKind.NONE,

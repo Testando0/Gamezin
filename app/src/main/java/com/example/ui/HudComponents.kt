@@ -252,6 +252,27 @@ fun HudOverlay(
         modifier = Modifier.padding(top = 2.dp),
       ) {
         AnimatedVisibility(
+          visible = hud.elevatorLabel != null || hud.isSwimming,
+          enter = fadeIn(),
+          exit = fadeOut(),
+        ) {
+          Surface(
+            color = Color(0xE6101A26),
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier
+              .padding(top = 4.dp)
+              .border(1.dp, RedgovGold.copy(alpha = 0.75f), RoundedCornerShape(10.dp)),
+          ) {
+            Text(
+              text = hud.elevatorLabel ?: "Nadando • vá até a margem para sair",
+              color = RedgovGold,
+              fontSize = 12.sp,
+              fontWeight = FontWeight.Bold,
+              modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+            )
+          }
+        }
+        AnimatedVisibility(
           visible = hud.toastMessage != null,
           enter = fadeIn(),
           exit = fadeOut(),

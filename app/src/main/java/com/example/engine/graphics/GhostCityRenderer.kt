@@ -24,6 +24,10 @@ import com.example.game.model.VehicleKind
 import com.example.game.model.VehicleState
 import com.example.game.model.WeaponKind
 import com.example.game.simulation.GameSimulation
+import com.example.game.model.ElevatorLayout
+import com.example.game.model.ElevatorPhase
+import com.example.game.world.CarModelCatalog
+import com.example.game.world.CarModelSpec
 import com.example.game.world.GhostCityWorld
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -117,9 +121,10 @@ class GhostCityRenderer(
   private var customPlazaGlb: GlbAssetLoader.LoadedGlbMesh? = null
   private var customPlayerGlb: GlbAssetLoader.LoadedGlbMesh? = null
   private var customCarGlb: GlbAssetLoader.LoadedGlbMesh? = null
-  // 2.1: carros dirigiveis com modelo .rgm (KayKit), cor assada por vertice
-  private var sedanModelMesh: GpuMesh? = null
-  private var taxiModelMesh: GpuMesh? = null
+  // 2.2: carros Kenney Car Kit (body + rodas separadas que giram/estercam)
+  private class CarMeshes(val spec: CarModelSpec, val body: GpuMesh, val wheelLeft: GpuMesh, val wheelRight: GpuMesh)
+  private var carMeshes: Map<String, CarMeshes> = emptyMap()
+  private var frameTimeSec = 0f
 
   // Shadow Map FBO
   private var shadowFbo = 0
@@ -193,12 +198,12 @@ class GhostCityRenderer(
 
     batchedStaticWorldMesh = StaticWorldBatchBuilder.build(world)
     modelChunks = ModelChunkBuilder.build(context, world.modelPlacements)
-    sedanModelMesh = RgmModelLoader.load(context, "kay-car-sedan.rgm")?.let {
-      GpuMesh.uploadBatched(it.vertices, it.indices)
-    }
-    taxiModelMesh = RgmModelLoader.load(context, "kay-car-taxi.rgm")?.let {
-      GpuMesh.uploadBatched(it.vertices, it.indices)
-    }
+    carMeshes = CarModelCatalog.specs.mapNotNull { (key, spec) ->
+      val body = RgmModelLoader.load(context, spec.bodyModel)?.let { GpuMesh.uploadBatched(it.vertices, it.indices) }
+      val left = RgmModelLoader.load(context, spec.wheelLeftModel)?.let { GpuMesh.uploadBatched(it.vertices, it.indices) }
+      val right = RgmModelLoader.load(context, spec.wheelRightModel)?.let { GpuMesh.uploadBatched(it.vertices, it.indices) }
+      if (body != null && left != null && right != null) key to CarMeshes(spec, body, left, right) else null
+    }.toMap()
     cubeMesh = ProceduralMeshFactory.createUnitCube()
     sphereMesh = ProceduralMeshFactory.createSphere(8, 12)
     cylinderMesh = ProceduralMeshFactory.createCylinder(12)
@@ -534,7 +539,10 @@ class GhostCityRenderer(
     drawPart(torusMesh, 0f, 3.65f, mz, 0f, 24f, 28f, 4.95f, 4.95f, 4.95f, 0.94f, 0.94f, 0.96f, MaterialKind.CAR_METALLIC, 0.18f)
     drawPart(torusMesh, 0f, 3.65f, mz, 0f, -24f, -28f, 4.95f, 4.95f, 4.95f, 0.94f, 0.94f, 0.96f, MaterialKind.CAR_METALLIC, 0.18f)
 
+    frameTimeSec = frame.elapsedTime
     renderAnimatedFountain(frame.elapsedTime, preset.useFastShader)
+    renderWaterSurfaces(frame)
+    renderElevator(frame)
 
     val maxDistSq = preset.viewDistance * preset.viewDistance
     for (v in frame.vehicles) {
@@ -580,6 +588,157 @@ class GhostCityRenderer(
     }
 
     renderMonumentSign()
+  }
+
+
+  /** Superficie animada do lago e dos rios + anel de espuma ao nadar (2.2). */
+  private fun renderWaterSurfaces(frame: GameSimulation.RenderFrame) {
+    val t = frame.elapsedTime
+    for (zone in world.waterZones) {
+      val cx = (zone.minX + zone.maxX) * 0.5f
+      val cz = (zone.minZ + zone.maxZ) * 0.5f
+      val dx = cx - frame.cameraPos.x
+      val dz = cz - frame.cameraPos.z
+      if (dx * dx + dz * dz > 260f * 260f) continue
+      val w = zone.maxX - zone.minX
+      val d = zone.maxZ - zone.minZ
+      val shimmer = 0.05f * sin(t * 2.6f + cx * 0.05f)
+      drawPart(cubeMesh, cx, zone.surfaceY, cz, 0f, 0f, 0f, w, 0.05f, d,
+        0.14f, 0.55f + shimmer, 0.78f + shimmer, MaterialKind.GLASS_STOREFRONT, 0.18f)
+      // Linhas de espuma deslizando no sentido do fluxo
+      val alongZ = d > w
+      for (i in 0 until 5) {
+        val flow = ((t * 1.6f + i * 37.0f) % 90f) - 45f
+        if (alongZ) {
+          val fz = cz + flow * (d / 110f)
+          if (fz < zone.minZ + 2f || fz > zone.maxZ - 2f) continue
+          drawPart(cubeMesh, cx + sin(i * 2.7f) * w * 0.28f, zone.surfaceY + 0.035f, fz,
+            0f, 0f, 0f, w * 0.42f, 0.02f, 0.22f, 0.85f, 0.95f, 1.0f, MaterialKind.EMISSIVE_NEON, 0.22f)
+        } else {
+          val fx = cx + flow * (w / 110f)
+          if (fx < zone.minX + 2f || fx > zone.maxX - 2f) continue
+          drawPart(cubeMesh, fx, zone.surfaceY + 0.035f, cz + sin(i * 2.7f) * d * 0.28f,
+            0f, 0f, 0f, 0.22f, 0.02f, d * 0.42f, 0.85f, 0.95f, 1.0f, MaterialKind.EMISSIVE_NEON, 0.22f)
+        }
+      }
+    }
+    // Anel de espuma ao redor do jogador nadando
+    if (frame.player.posture == PlayerPosture.SWIMMING) {
+      val px = frame.player.position.x
+      val pz = frame.player.position.z
+      val py = frame.player.position.y + 0.32f
+      for (i in 0 until 10) {
+        val ang = t * 1.8f + i * (PI.toFloat() * 2f / 10f)
+        val radius = 0.75f + 0.18f * sin(t * 3.4f + i)
+        drawPart(sphereMesh, px + cos(ang) * radius, py, pz + sin(ang) * radius,
+          0f, 0f, 0f, 0.30f, 0.10f, 0.30f, 0.92f, 0.98f, 1.0f, MaterialKind.EMISSIVE_NEON, 0.30f)
+      }
+    }
+  }
+
+  /** Elevador fisico (2.2): portas deslizantes nos 3 halls + cabine detalhada. */
+  private fun renderElevator(frame: GameSimulation.RenderFrame) {
+    val elev = frame.elevator
+    val t = frame.elapsedTime
+    val steel = floatArrayOf(0.72f, 0.75f, 0.80f)
+    val steelDark = floatArrayOf(0.42f, 0.46f, 0.52f)
+
+    fun doorPair(cx: Float, open01: Float, baseY: Float, xOff: Float = -1.56f) {
+      // Duas folhas de aco escovado deslizando para os lados
+      val slide = open01 * 0.92f
+      for (side in -1..1 step 2) {
+        val zc = 46f + side * (0.475f + slide)
+        drawPart(cubeMesh, cx + xOff, baseY + 1.42f, zc, 0f, 0f, 0f, 0.09f, 2.84f, 0.95f,
+          steel[0], steel[1], steel[2], MaterialKind.CAR_METALLIC, 0f)
+        drawPart(cubeMesh, cx + xOff - 0.06f, baseY + 1.42f, zc, 0f, 0f, 0f, 0.03f, 2.60f, 0.10f,
+          steelDark[0], steelDark[1], steelDark[2], MaterialKind.CAR_METALLIC, 0f)
+        drawPart(cubeMesh, cx + xOff - 0.06f, baseY + 2.55f, zc, 0f, 0f, 0f, 0.03f, 0.10f, 0.70f,
+          0.95f, 0.78f, 0.35f, MaterialKind.EMISSIVE_NEON, 0.35f)
+      }
+    }
+
+    // Portas + indicador + botao em cada hall
+    for (floor in ElevatorLayout.floors) {
+      val dock = ElevatorLayout.dockCenter(floor)
+      val dx = dock.x - frame.cameraPos.x
+      val dz = dock.z - frame.cameraPos.z
+      if (dx * dx + dz * dz > 90f * 90f) continue
+      val cabinHere = elev.floor == floor && elev.phase != ElevatorPhase.MOVING
+      doorPair(dock.x, if (cabinHere) elev.doorOpen else 0f, 0f)
+      // Indicador acima da porta: acende no andar atual / pisca em viagem
+      val isCurrent = elev.displayFloor.toInt() == floor
+      val blink = if (elev.phase == ElevatorPhase.MOVING) (sin(t * 8f) > 0f) else true
+      val lit = isCurrent && blink
+      drawPart(cubeMesh, dock.x - 1.66f, 3.42f, 46f, 0f, 0f, 0f, 0.06f, 0.34f, 1.15f,
+        if (lit) 1.0f else 0.16f, if (lit) 0.72f else 0.17f, if (lit) 0.22f else 0.20f,
+        MaterialKind.EMISSIVE_NEON, if (lit) 0.95f else 0.05f)
+      // Setas de direcao
+      if (elev.phase == ElevatorPhase.MOVING) {
+        val goingUp = elev.targetFloor > elev.floor
+        drawPart(cubeMesh, dock.x - 1.66f, 3.42f, 46f + if (goingUp) 0.85f else -0.85f,
+          0f, 0f, if (goingUp) 0f else 180f, 0.06f, 0.30f, 0.30f,
+          0.30f, 0.95f, 0.45f, MaterialKind.EMISSIVE_NEON, 0.9f)
+      }
+      // Botao de chamada (acende quando o elevador vem/abre aqui)
+      val callLit = cabinHere || (elev.phase == ElevatorPhase.MOVING && elev.targetFloor == floor)
+      drawPart(cubeMesh, dock.x - 1.95f, 1.35f, 43.55f, 0f, 0f, 0f, 0.10f, 0.42f, 0.26f,
+        steelDark[0], steelDark[1], steelDark[2], MaterialKind.CAR_METALLIC, 0f)
+      drawPart(sphereMesh, dock.x - 2.02f, 1.42f, 43.55f, 0f, 0f, 0f, 0.13f, 0.13f, 0.13f,
+        if (callLit) 1.0f else 0.35f, if (callLit) 0.75f else 0.36f, 0.20f,
+        MaterialKind.EMISSIVE_NEON, if (callLit) 1.0f else 0.10f)
+    }
+
+    // Cabine (segue o centro animado da simulacao)
+    val cx = elev.cabinCenter.x
+    val cy = elev.cabinCenter.y
+    val cdx = cx - frame.cameraPos.x
+    val cdz = 46f - frame.cameraPos.z
+    if (cdx * cdx + cdz * cdz > 90f * 90f) return
+    val wall = floatArrayOf(0.80f, 0.78f, 0.72f)
+    val wood = floatArrayOf(0.42f, 0.28f, 0.17f)
+    // Piso xadrez da cabine
+    drawPart(cubeMesh, cx, cy + 0.10f, 46f, 0f, 0f, 0f, 3.15f, 0.08f, 3.15f,
+      0.22f, 0.23f, 0.28f, MaterialKind.MATTE_PLASTER, 0f)
+    drawPart(cubeMesh, cx, cy + 0.145f, 46f, 0f, 0f, 0f, 2.2f, 0.02f, 2.2f,
+      0.55f, 0.16f, 0.20f, MaterialKind.MATTE_PLASTER, 0f)
+    // Teto com luz
+    drawPart(cubeMesh, cx, cy + 3.05f, 46f, 0f, 0f, 0f, 3.15f, 0.12f, 3.15f,
+      wall[0], wall[1], wall[2], MaterialKind.MATTE_PLASTER, 0f)
+    drawPart(cubeMesh, cx, cy + 2.97f, 46f, 0f, 0f, 0f, 1.7f, 0.05f, 1.7f,
+      1.0f, 0.96f, 0.86f, MaterialKind.EMISSIVE_NEON, 0.85f)
+    // Parede do fundo (leste) com espelho e painel de madeira
+    drawPart(cubeMesh, cx + 1.52f, cy + 1.55f, 46f, 0f, 0f, 0f, 0.12f, 3.0f, 3.15f,
+      wall[0], wall[1], wall[2], MaterialKind.MATTE_PLASTER, 0f)
+    drawPart(cubeMesh, cx + 1.44f, cy + 1.95f, 46f, 0f, 0f, 0f, 0.04f, 1.35f, 2.15f,
+      0.62f, 0.78f, 0.88f, MaterialKind.CAR_METALLIC, 0.22f)
+    drawPart(cubeMesh, cx + 1.44f, cy + 0.75f, 46f, 0f, 0f, 0f, 0.04f, 0.95f, 2.85f,
+      wood[0], wood[1], wood[2], MaterialKind.MATTE_PLASTER, 0f)
+    // Paredes laterais norte/sul com corrimão
+    for (side in -1..1 step 2) {
+      val zc = 46f + side * 1.52f
+      drawPart(cubeMesh, cx, cy + 1.55f, zc, 0f, 0f, 0f, 3.15f, 3.0f, 0.12f,
+        wall[0], wall[1], wall[2], MaterialKind.MATTE_PLASTER, 0f)
+      drawPart(cubeMesh, cx, cy + 0.75f, 46f + side * 1.44f, 0f, 0f, 0f, 2.85f, 0.95f, 0.04f,
+        wood[0], wood[1], wood[2], MaterialKind.MATTE_PLASTER, 0f)
+      drawPart(cylinderMesh, cx, cy + 1.02f, 46f + side * 1.36f, 0f, 0f, 90f, 0.07f, 2.7f, 0.07f,
+        steel[0], steel[1], steel[2], MaterialKind.CAR_METALLIC, 0f)
+    }
+    // Painel interno de botoes (T / 3 / 5) perto da porta, lado sul
+    drawPart(cubeMesh, cx - 1.38f, cy + 1.45f, 44.78f, 0f, 0f, 0f, 0.10f, 1.15f, 0.42f,
+      steelDark[0], steelDark[1], steelDark[2], MaterialKind.CAR_METALLIC, 0f)
+    val panelFloors = listOf(5, 3, 0)
+    for ((i, floor) in panelFloors.withIndex()) {
+      val by = cy + 1.78f - i * 0.34f
+      val lit = elev.targetFloor == floor || (elev.phase != ElevatorPhase.MOVING && elev.floor == floor)
+      drawPart(cylinderMesh, cx - 1.46f, by, 44.78f, 0f, 0f, 90f, 0.16f, 0.06f, 0.16f,
+        if (lit) 1.0f else 0.55f, if (lit) 0.72f else 0.57f, if (lit) 0.20f else 0.60f,
+        MaterialKind.EMISSIVE_NEON, if (lit) 0.95f else 0.08f)
+    }
+    // Indicador interno acima da porta
+    drawPart(cubeMesh, cx - 1.50f, cy + 2.82f, 46f, 0f, 0f, 0f, 0.06f, 0.30f, 1.0f,
+      1.0f, 0.72f, 0.22f, MaterialKind.EMISSIVE_NEON, 0.85f)
+    // Portas internas sincronizadas com as do hall
+    doorPair(cx, elev.doorOpen, cy, xOff = -1.44f)
   }
 
   private fun renderAnimatedFountain(elapsedTime: Float, fastMode: Boolean) {
@@ -752,15 +911,65 @@ class GhostCityRenderer(
   }
 
   private fun renderVehicle(v: VehicleState, fastMode: Boolean) {
-    val modelMesh = when (v.kind) {
-      VehicleKind.TAXI_SEDAN -> taxiModelMesh
-      VehicleKind.CITY_SEDAN -> sedanModelMesh
-      VehicleKind.SPORT_COUPE -> null
+    val carKey = when (v.kind) {
+      VehicleKind.CITY_SEDAN -> "sedan"
+      VehicleKind.TAXI_SEDAN -> "taxi"
+      VehicleKind.SPORT_COUPE -> "sedan-sports"
+      VehicleKind.HATCHBACK -> "hatchback-sports"
+      VehicleKind.SUV -> "suv"
+      VehicleKind.POLICE -> "police"
+      VehicleKind.AMBULANCE -> "ambulance"
+      VehicleKind.VAN -> "van"
+      VehicleKind.DELIVERY -> "delivery"
+      VehicleKind.TRUCK -> "truck"
+      VehicleKind.FIRETRUCK -> "firetruck"
     }
-    if (modelMesh != null) {
+    val car = carMeshes[carKey]
+    if (car != null) {
+      val spec = car.spec
+      val radW = v.yawDeg * (PI.toFloat() / 180f)
+      val sinW = sin(radW)
+      val cosW = cos(radW)
       GLES32.glUniform1i(activeUUseVertColor, 1)
-      drawPart(modelMesh, v.position.x, v.position.y, v.position.z, v.pitchDeg, v.yawDeg, v.rollDeg, 1f, 1f, 1f, 1f, 1f, 1f, MaterialKind.CAR_METALLIC, 0f)
+      drawPart(car.body, v.position.x, v.position.y + spec.groundClearance, v.position.z,
+        v.pitchDeg, v.yawDeg, v.rollDeg, 1f, 1f, 1f, 1f, 1f, 1f, MaterialKind.CAR_METALLIC, 0f)
+      // 4 rodas: giram com a velocidade, dianteiras estercam
+      for (idx in 0 until 4) {
+        val lx = if (idx % 2 == 0) spec.wheelX else -spec.wheelX
+        val lz = if (idx < 2) spec.wheelFrontZ else spec.wheelBackZ
+        val wx = v.position.x + lx * cosW + lz * sinW
+        val wz = v.position.z - lx * sinW + lz * cosW
+        val steer = if (idx < 2) v.steerAngleDeg else 0f
+        val wheelMesh = if (lx > 0f) car.wheelLeft else car.wheelRight
+        drawPart(wheelMesh, wx, v.position.y + spec.wheelY, wz,
+          v.wheelSpinDeg, v.yawDeg + steer, 0f, 1f, 1f, 1f, 1f, 1f, 1f, MaterialKind.MATTE_PLASTER, 0f)
+      }
       GLES32.glUniform1i(activeUUseVertColor, 0)
+      if (!fastMode) {
+        fun lightPart(lx: Float, ly: Float, lz: Float, sx: Float, sy: Float, r: Float, g: Float, b: Float, emissive: Float) {
+          drawPart(cubeMesh, v.position.x + lx * cosW + lz * sinW, v.position.y + ly,
+            v.position.z - lx * sinW + lz * cosW, 0f, v.yawDeg, 0f, sx, sy, 0.07f,
+            r, g, b, MaterialKind.EMISSIVE_NEON, emissive)
+        }
+        val frontZ = spec.length * 0.5f - 0.02f
+        lightPart(-0.58f, 0.62f, frontZ, 0.34f, 0.16f, 1.0f, 0.96f, 0.78f, 0.85f)
+        lightPart(0.58f, 0.62f, frontZ, 0.34f, 0.16f, 1.0f, 0.96f, 0.78f, 0.85f)
+        lightPart(-0.58f, 0.64f, -frontZ, 0.34f, 0.15f, 1.0f, 0.16f, 0.16f, 0.75f)
+        lightPart(0.58f, 0.64f, -frontZ, 0.34f, 0.15f, 1.0f, 0.16f, 0.16f, 0.75f)
+        // Giroflex piscando: policia/ambulancia/bombeiros
+        if (v.kind == VehicleKind.POLICE || v.kind == VehicleKind.AMBULANCE || v.kind == VehicleKind.FIRETRUCK) {
+          val phase = sin(frameTimeSec * 9f) > 0f
+          val topY = spec.groundClearance + spec.height + 0.07f
+          lightPart(-0.34f, topY, 0.1f, 0.55f, 0.14f,
+            if (phase) 1.0f else 0.25f, 0.12f, if (phase) 0.12f else 0.45f, if (phase) 1.3f else 0.35f)
+          lightPart(0.34f, topY, 0.1f, 0.55f, 0.14f,
+            if (phase) 0.20f else 0.25f, 0.35f, if (phase) 0.45f else 1.0f, if (phase) 0.35f else 1.3f)
+        }
+        if (v.kind == VehicleKind.TAXI_SEDAN) {
+          val topY = spec.groundClearance + spec.height + 0.08f
+          lightPart(0f, topY, -0.1f, 0.62f, 0.18f, 1.0f, 0.85f, 0.25f, 0.65f)
+        }
+      }
       return
     }
     if (customCarGlb != null) {
@@ -843,12 +1052,14 @@ class GhostCityRenderer(
       PlayerPosture.RUN -> 11f
       PlayerPosture.WALK -> 6.5f
       PlayerPosture.CROUCH -> 4.5f
+      PlayerPosture.SWIMMING -> 7.5f
       else -> 0f
     }
     val swingAmp = when (p.posture) {
       PlayerPosture.RUN -> 38f
       PlayerPosture.WALK -> 24f
       PlayerPosture.CROUCH -> 16f
+      PlayerPosture.SWIMMING -> 30f
       else -> 0f
     }
     val legSwing = if (speedFactor > 0f) sin(p.animTime * speedFactor) * swingAmp else 0f
@@ -856,6 +1067,7 @@ class GhostCityRenderer(
     val armSwing = when {
       p.posture == PlayerPosture.EATING -> -55f + sin(p.animTime * 9f) * 18f
       isSitting && p.eatingTimer > 0f -> -40f + sin(p.animTime * 9f) * 16f
+      p.posture == PlayerPosture.SWIMMING -> sin(p.animTime * 7.5f) * 95f
       p.posture == PlayerPosture.JUMP -> -35f
       else -> -legSwing * 0.85f
     }
@@ -867,10 +1079,15 @@ class GhostCityRenderer(
     val bodyPitch = when (p.posture) {
       PlayerPosture.PRONE -> 86f
       PlayerPosture.CROUCH -> 16f
+      PlayerPosture.SWIMMING -> 74f
       PlayerPosture.RUN -> 10f
       else -> 0f
     }
-    val rootY = if (p.posture == PlayerPosture.PRONE) p.position.y + 0.24f else p.position.y
+    val rootY = when (p.posture) {
+      PlayerPosture.PRONE -> p.position.y + 0.24f
+      PlayerPosture.SWIMMING -> p.position.y + 0.60f
+      else -> p.position.y
+    }
 
     renderArticulatedHumanoid(
       px = p.position.x,
@@ -891,7 +1108,7 @@ class GhostCityRenderer(
       isHandsomeProtagonist = true,
       simplifiedLod = false,
       isSitting = isSitting,
-      weapon = if (p.posture == PlayerPosture.SITTING || p.posture == PlayerPosture.PRONE) WeaponKind.NONE else p.weapon,
+      weapon = if (p.posture == PlayerPosture.SITTING || p.posture == PlayerPosture.PRONE || p.posture == PlayerPosture.SWIMMING) WeaponKind.NONE else p.weapon,
     )
   }
 
@@ -966,12 +1183,14 @@ class GhostCityRenderer(
       PlayerPosture.RUN -> 11f
       PlayerPosture.WALK -> 6.5f
       PlayerPosture.CROUCH -> 4.5f
+      PlayerPosture.SWIMMING -> 7.5f
       else -> 0f
     }
     val swingAmp = when (rp.posture) {
       PlayerPosture.RUN -> 38f
       PlayerPosture.WALK -> 24f
       PlayerPosture.CROUCH -> 16f
+      PlayerPosture.SWIMMING -> 30f
       else -> 0f
     }
     val legSwing = if (speedFactor > 0f) sin(rp.animTime * speedFactor) * swingAmp else 0f
@@ -988,6 +1207,7 @@ class GhostCityRenderer(
     val bodyPitch = when (rp.posture) {
       PlayerPosture.PRONE -> 86f
       PlayerPosture.CROUCH -> 16f
+      PlayerPosture.SWIMMING -> 74f
       PlayerPosture.RUN -> 10f
       else -> 0f
     }

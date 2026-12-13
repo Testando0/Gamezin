@@ -48,6 +48,7 @@ fun GhostCityWorld.buildRedlandInteriors() {
     cx: Float, cz: Float, w: Float, d: Float, h: Float,
     floorColor: FloatArray, wallColor: FloatArray,
     doorSide: String, doorCenter: Float, doorWidth: Float = 3.2f,
+    extraDoorSide: String? = null, extraDoorCenter: Float = 0f, extraDoorWidth: Float = 2.9f,
   ) {
     val x0 = cx - w / 2f
     val x1 = cx + w / 2f
@@ -57,24 +58,36 @@ fun GhostCityWorld.buildRedlandInteriors() {
     box(cx, h + 0.15f, cz, w + 0.4f, 0.3f, d + 0.4f, ceiling, collide = false)
     // Paredes norte/sul (ao longo de X)
     for ((wz, side) in listOf(z0 to "north", z1 to "south")) {
-      if (doorSide == side) {
-        val leftW = (doorCenter - doorWidth / 2f) - x0
-        val rightW = x1 - (doorCenter + doorWidth / 2f)
+      val openCenter = when (side) {
+        doorSide -> doorCenter
+        extraDoorSide -> extraDoorCenter
+        else -> null
+      }
+      val openWidth = if (side == doorSide) doorWidth else extraDoorWidth
+      if (openCenter != null) {
+        val leftW = (openCenter - openWidth / 2f) - x0
+        val rightW = x1 - (openCenter + openWidth / 2f)
         if (leftW > 0.2f) box(x0 + leftW / 2f, h / 2f, wz, leftW, h, 0.45f, wallColor)
         if (rightW > 0.2f) box(x1 - rightW / 2f, h / 2f, wz, rightW, h, 0.45f, wallColor)
-        box(doorCenter, h - 0.45f, wz, doorWidth, 0.9f, 0.45f, wallColor, collide = false)
+        box(openCenter, h - 0.45f, wz, openWidth, 0.9f, 0.45f, wallColor, collide = false)
       } else {
         box(cx, h / 2f, wz, w, h, 0.45f, wallColor)
       }
     }
     // Paredes oeste/leste (ao longo de Z)
     for ((wx, side) in listOf(x0 to "west", x1 to "east")) {
-      if (doorSide == side) {
-        val leftD = (doorCenter - doorWidth / 2f) - z0
-        val rightD = z1 - (doorCenter + doorWidth / 2f)
+      val openCenter = when (side) {
+        doorSide -> doorCenter
+        extraDoorSide -> extraDoorCenter
+        else -> null
+      }
+      val openWidth = if (side == doorSide) doorWidth else extraDoorWidth
+      if (openCenter != null) {
+        val leftD = (openCenter - openWidth / 2f) - z0
+        val rightD = z1 - (openCenter + openWidth / 2f)
         if (leftD > 0.2f) box(wx, h / 2f, z0 + leftD / 2f, 0.45f, h, leftD, wallColor)
         if (rightD > 0.2f) box(wx, h / 2f, z1 - rightD / 2f, 0.45f, h, rightD, wallColor)
-        box(wx, h - 0.45f, doorCenter, 0.45f, 0.9f, doorWidth, wallColor, collide = false)
+        box(wx, h - 0.45f, openCenter, 0.45f, 0.9f, openWidth, wallColor, collide = false)
       } else {
         box(wx, h / 2f, cz, 0.45f, h, d, wallColor)
       }
@@ -117,6 +130,22 @@ fun GhostCityWorld.buildRedlandInteriors() {
     box(x + dir * 0.3f, 3.15f, z, 0.08f, 0.35f, 1.2f, dark, collide = false)
     box(x + dir * 0.35f, 3.15f, z, 0.04f, 0.22f, 0.5f, red, MaterialKind.EMISSIVE_NEON, collide = false, emissive = 0.9f)
     box(x + dir * 0.32f, 1.5f, z + 1.55f, 0.1f, 0.5f, 0.3f, dark, collide = false)
+  }
+
+  /** Poco fixo do elevador: paredes laterais/fundo, teto e moldura da porta. */
+  fun elevatorShaft(cx: Float) {
+    val shaftWall = floatArrayOf(0.42f, 0.45f, 0.50f)
+    val steel = floatArrayOf(0.68f, 0.71f, 0.76f)
+    box(cx, 0.06f, 46f, 3.7f, 0.12f, 3.7f, floorTile, MaterialKind.PLAZA_TILE, collide = false)
+    box(cx, 1.8f, 44.22f, 3.7f, 3.6f, 0.36f, shaftWall, MaterialKind.CAR_METALLIC)
+    box(cx, 1.8f, 47.78f, 3.7f, 3.6f, 0.36f, shaftWall, MaterialKind.CAR_METALLIC)
+    box(cx + 1.78f, 1.8f, 46f, 0.36f, 3.6f, 3.9f, shaftWall, MaterialKind.CAR_METALLIC)
+    box(cx, 3.78f, 46f, 4.0f, 0.32f, 4.2f, dark, collide = false)
+    // Moldura de aco escovado da entrada (oeste)
+    box(cx - 1.62f, 1.8f, 44.32f, 0.34f, 3.6f, 0.52f, steel, MaterialKind.CAR_METALLIC)
+    box(cx - 1.62f, 1.8f, 47.68f, 0.34f, 3.6f, 0.52f, steel, MaterialKind.CAR_METALLIC)
+    box(cx - 1.62f, 3.42f, 46f, 0.34f, 0.55f, 3.9f, steel, MaterialKind.CAR_METALLIC, collide = false)
+    box(cx - 1.82f, 3.42f, 46f, 0.08f, 0.34f, 1.5f, dark, collide = false)
   }
 
   // ================= RESTAURANTE SABOR DE REDLAND (leste) =================
@@ -215,7 +244,7 @@ fun GhostCityWorld.buildRedlandInteriors() {
 
   // ================= RESIDENCIAL REDLAND (sul): lobby + apartamento =================
   // Lobby x -8..8, z 40..52, porta norte em x=0
-  room(0f, 46f, 16f, 12f, 4.4f, floorTile, cream, "north", 0f)
+  room(0f, 46f, 16f, 12f, 4.4f, floorTile, cream, "north", 0f, extraDoorSide = "east", extraDoorCenter = 46f)
   box(-4.5f, 1.6f, 39.7f, 6f, 3.2f, 0.25f, glass, MaterialKind.GLASS_STOREFRONT, collide = false)
   box(4.5f, 1.6f, 39.7f, 6f, 3.2f, 0.25f, glass, MaterialKind.GLASS_STOREFRONT, collide = false)
   box(0f, 4.35f, 39.6f, 11f, 0.9f, 0.5f, dark, collide = false)
@@ -227,7 +256,7 @@ fun GhostCityWorld.buildRedlandInteriors() {
   box(5f, 1.0f, 43.55f, 3.4f, 0.9f, 0.35f, red, collide = false)
   box(-6.5f, 0.5f, 42f, 0.9f, 1.0f, 0.9f, floatArrayOf(0.55f, 0.32f, 0.20f))
   box(-6.5f, 1.5f, 42f, 1.3f, 1.1f, 1.3f, floatArrayOf(0.22f, 0.55f, 0.30f), MaterialKind.GRASS_FOLIAGE, collide = false)
-  elevatorVisual(7.4f, 46f, facingWest = true)
+  elevatorShaft(9.6f)
   extraNpcs += NpcState(
     id = "npc_porteiro",
     name = "Seu Jorge (Porteiro)",
@@ -239,11 +268,11 @@ fun GhostCityWorld.buildRedlandInteriors() {
     hairColor = floatArrayOf(0.55f, 0.55f, 0.58f),
   )
   interactPoints += InteractPoint(
-    "elevador_lobby", "SUBIR DE ELEVADOR", InteractKind.ELEVATOR_UP, Vec3(5.4f, 0f, 46f), 2.8f,
+    "elevador_chamar_terreo", "CHAMAR ELEVADOR", InteractKind.ELEVATOR_CALL, Vec3(7.1f, 0f, 43.8f), 2.6f,
   )
 
   // Apartamento mobiliado x 13..31, z 38..50 (acesso so pelo elevador)
-  room(22f, 44f, 18f, 12f, 4.2f, floorWood, wall, "none", 0f)
+  room(22f, 44f, 18f, 12f, 4.2f, floorWood, wall, "none", 0f, extraDoorSide = "east", extraDoorCenter = 46f)
   // Fachada norte com janelas (sem porta: entra pelo elevador)
   for (wx in listOf(16.5f, 22f, 27.5f)) {
     box(wx, 2.2f, 37.7f, 3.2f, 1.9f, 0.2f, glass, MaterialKind.GLASS_STOREFRONT, collide = false)
@@ -267,23 +296,52 @@ fun GhostCityWorld.buildRedlandInteriors() {
   box(22f, 1.85f, 40.45f, 3.1f, 1.75f, 0.12f, dark, collide = false)
   box(22f, 1.85f, 40.36f, 2.9f, 1.55f, 0.05f, floatArrayOf(0.25f, 0.55f, 0.95f), MaterialKind.EMISSIVE_NEON, collide = false, emissive = 0.8f)
   // Cozinha: bancada, fogao, geladeira, mesa de jantar
-  box(29.8f, 0.55f, 42f, 1.2f, 1.1f, 6f, cream)
-  box(29.8f, 1.16f, 42f, 1.35f, 0.12f, 6.2f, dark, collide = false)
-  box(29.8f, 0.55f, 40.2f, 1.1f, 1.1f, 1.1f, metal, MaterialKind.CAR_METALLIC)
-  box(29.8f, 1.05f, 46.8f, 1.2f, 2.1f, 1.2f, white)
-  tableSet(26.5f, 47.5f)
+  box(29.8f, 0.55f, 41f, 1.2f, 1.1f, 4f, cream)
+  box(29.8f, 1.16f, 41f, 1.35f, 0.12f, 4.2f, dark, collide = false)
+  box(29.8f, 0.55f, 39.8f, 1.1f, 1.1f, 1.1f, metal, MaterialKind.CAR_METALLIC)
+  box(29.8f, 1.05f, 48.9f, 1.2f, 2.1f, 1.2f, white)
+  tableSet(25.5f, 48.3f)
   // Banheiro: box, vaso, pia (canto sudoeste)
   box(14.6f, 0.5f, 48.8f, 2.4f, 1.0f, 1.6f, white)
   box(17.2f, 0.45f, 49f, 0.75f, 0.9f, 0.9f, white)
   box(19f, 0.55f, 49.2f, 1.3f, 1.1f, 0.8f, white)
   box(19f, 1.7f, 49.6f, 1.1f, 1.1f, 0.1f, glass, MaterialKind.GLASS_STOREFRONT, collide = false)
-  // Elevador do apartamento (volta para o lobby)
-  elevatorVisual(30.2f, 49f, facingWest = true)
+  // Elevador do apartamento: poco a leste, entrada pela parede leste
+  elevatorShaft(32.6f)
   interactPoints += InteractPoint(
-    "elevador_apartamento", "DESCER DE ELEVADOR", InteractKind.ELEVATOR_DOWN, Vec3(28.2f, 0f, 49f), 2.8f,
+    "elevador_chamar_5", "CHAMAR ELEVADOR", InteractKind.ELEVATOR_CALL, Vec3(30.1f, 0f, 43.8f), 2.6f,
   )
   interactPoints += InteractPoint(
     "cama_apartamento", "DORMIR / SALVAR", InteractKind.SLEEP_BED, Vec3(17.8f, 0f, 41f), 2.8f,
+  )
+
+  // ================= RESIDENCIAL REDLAND: CORREDOR 3o ANDAR =================
+  // Sala x 40..54, z 40..52 (acesso so pelo elevador, cabine no fundo leste)
+  room(47f, 46f, 14f, 12f, 4.2f, floorTile, cream, "none", 0f)
+  box(45.5f, 0.09f, 46f, 9.5f, 0.05f, 3.2f, red, collide = false)
+  box(47f, 4.5f, 39.8f, 11f, 0.8f, 0.5f, dark, collide = false)
+  // Portas dos apartamentos 301/302/303 (norte) e 304/305 (sul)
+  for (dx in listOf(43f, 47f, 51f)) {
+    box(dx, 1.45f, 40.38f, 1.7f, 2.9f, 0.16f, woodDark, MaterialKind.WOOD_BARK, collide = false)
+    box(dx, 1.35f, 40.52f, 1.35f, 2.6f, 0.10f, woodLight, MaterialKind.WOOD_BARK, collide = false)
+    box(dx + 0.5f, 1.35f, 40.62f, 0.12f, 0.12f, 0.12f, floatArrayOf(0.92f, 0.75f, 0.30f), MaterialKind.CAR_METALLIC, collide = false)
+    box(dx, 2.95f, 40.55f, 0.55f, 0.28f, 0.08f, dark, collide = false)
+  }
+  for (dx in listOf(43f, 47f)) {
+    box(dx, 1.45f, 51.62f, 1.7f, 2.9f, 0.16f, woodDark, MaterialKind.WOOD_BARK, collide = false)
+    box(dx, 1.35f, 51.48f, 1.35f, 2.6f, 0.10f, teal, MaterialKind.WOOD_BARK, collide = false)
+    box(dx - 0.5f, 1.35f, 51.38f, 0.12f, 0.12f, 0.12f, floatArrayOf(0.92f, 0.75f, 0.30f), MaterialKind.CAR_METALLIC, collide = false)
+  }
+  // Janela sul, plantas, banco e quadro do corredor
+  box(51f, 2.3f, 51.7f, 3.2f, 1.8f, 0.2f, glass, MaterialKind.GLASS_STOREFRONT, collide = false)
+  box(41.2f, 0.5f, 41.2f, 0.9f, 1.0f, 0.9f, floatArrayOf(0.55f, 0.32f, 0.20f))
+  box(41.2f, 1.5f, 41.2f, 1.3f, 1.1f, 1.3f, floatArrayOf(0.22f, 0.55f, 0.30f), MaterialKind.GRASS_FOLIAGE, collide = false)
+  box(45f, 0.5f, 50.6f, 3.2f, 0.7f, 1.0f, teal)
+  box(45f, 2.4f, 51.65f, 2.6f, 1.5f, 0.12f, wallAccent, collide = false)
+  box(45f, 2.4f, 51.55f, 2.2f, 1.15f, 0.08f, floatArrayOf(0.95f, 0.72f, 0.25f), MaterialKind.EMISSIVE_NEON, collide = false, emissive = 0.35f)
+  elevatorShaft(52.4f)
+  interactPoints += InteractPoint(
+    "elevador_chamar_3", "CHAMAR ELEVADOR", InteractKind.ELEVATOR_CALL, Vec3(50.0f, 0f, 43.8f), 2.6f,
   )
 
   // ================= PROPS DE MODELO EM REDLAND =================

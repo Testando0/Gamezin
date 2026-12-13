@@ -16,6 +16,7 @@ enum class PlayerPosture(val label: String) {
   EATING("Comendo"),
   SITTING("Sentado"),
   DRIVING("Dirigindo"),
+  SWIMMING("Nadando"),
 }
 
 data class PlazaBench(
@@ -63,6 +64,14 @@ enum class VehicleKind {
   TAXI_SEDAN,
   CITY_SEDAN,
   SPORT_COUPE,
+  HATCHBACK,
+  SUV,
+  POLICE,
+  AMBULANCE,
+  VAN,
+  DELIVERY,
+  TRUCK,
+  FIRETRUCK,
 }
 
 data class VehicleState(
@@ -192,8 +201,7 @@ sealed class ContextualAction {
 }
 
 enum class InteractKind {
-  ELEVATOR_UP,
-  ELEVATOR_DOWN,
+  ELEVATOR_CALL,
   JOB_DESK,
   SLEEP_BED,
   EAT_TABLE,
@@ -315,6 +323,10 @@ data class HudSnapshot(
   val currentRoom: String = "",
   val remotePlayers: List<RemotePlayerState> = emptyList(),
   val chatMessages: List<ChatMessage> = emptyList(),
+  val elevatorLabel: String? = null,
+  val elevatorPanelOpen: Boolean = false,
+  val elevatorFloor: Int = 0,
+  val isSwimming: Boolean = false,
   val weaponName: String = "Sem arma",
   val ammo: Int = 0,
   val hasWeapon: Boolean = false,
@@ -333,4 +345,50 @@ enum class MarkerKind {
   MONUMENT,
   REMOTE_PLAYER,
   CITY,
+}
+
+/** Fases da maquina de estados do elevador do Residencial Redland (2.2). */
+enum class ElevatorPhase {
+  IDLE_CLOSED,
+  OPENING,
+  OPEN,
+  CLOSING,
+  MOVING,
+}
+
+/** Estado do elevador exposto ao renderer/HUD a cada frame. */
+data class ElevatorState(
+  val floor: Int = 0,
+  val targetFloor: Int = 0,
+  val phase: ElevatorPhase = ElevatorPhase.IDLE_CLOSED,
+  val doorOpen: Float = 0f,
+  val cabinCenter: Vec3 = ElevatorLayout.dockCenter(0),
+  val displayFloor: Float = 0f,
+)
+
+/**
+ * Geometria fixa do elevador: cabine unica que atraca em 3 halls
+ * (terreo no lobby, 3o andar corredor, 5o andar apartamento). A entrada
+ * da cabine fica sempre no lado oeste (-X); durante a viagem as portas
+ * ficam fechadas e a cabine desliza entre os docks.
+ */
+object ElevatorLayout {
+  val floors = listOf(0, 3, 5)
+  const val CABIN_HALF_X = 1.6f
+  const val CABIN_HALF_Z = 1.6f
+  const val CABIN_HEIGHT = 3.1f
+  const val DOOR_HALF_Z = 0.95f
+
+  fun dockCenter(floor: Int): Vec3 = when (floor) {
+    3 -> Vec3(52.4f, 0f, 46f)
+    5 -> Vec3(32.6f, 0f, 46f)
+    else -> Vec3(9.6f, 0f, 46f)
+  }
+
+  fun floorLabel(floor: Int): String = when (floor) {
+    0 -> "Térreo"
+    3 -> "3º andar"
+    5 -> "5º andar • Apartamento"
+    else -> "${floor}º andar"
+  }
 }

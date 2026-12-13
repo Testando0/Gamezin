@@ -31,6 +31,8 @@ class GhostCityWorld {
   val cityCenters = ArrayList<Vec3>()
   // REDGOV 2.1: interiores funcionais (elevador/emprego/cama/mesa) e NPCs extras
   val interactPoints = ArrayList<InteractPoint>()
+  // REDGOV 2.2: zonas nadaveis (lago + rios)
+  val waterZones = ArrayList<WaterZone>()
   val extraNpcs = ArrayList<NpcState>()
 
   // Monument & Fountain transform centers
@@ -826,6 +828,12 @@ class GhostCityWorld {
     addBox(122f, 0.06f, 34f, 34f, 0.10f, 26f, floatArrayOf(0.92f, 0.82f, 0.62f), MaterialKind.PLAZA_TILE, hasCollider = false, blocksCamera = false)
     addBox(122f, 0.12f, 34f, 29f, 0.10f, 21f, floatArrayOf(0.16f, 0.52f, 0.78f), MaterialKind.GLASS_STOREFRONT, emissive = 0.18f, hasCollider = false, blocksCamera = false)
     addBox(108f, 0.35f, 34f, 7f, 0.25f, 2.2f, floatArrayOf(0.48f, 0.32f, 0.20f), MaterialKind.WOOD_BARK, hasCollider = false, blocksCamera = false)
+    // Boias e pier do lago (nadavel)
+    for ((bx, bz) in listOf(116f to 28f, 128f to 34f, 120f to 41f)) {
+      addBox(bx, 0.28f, bz, 0.55f, 0.35f, 0.55f, floatArrayOf(0.92f, 0.30f, 0.22f), MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
+      addBox(bx, 0.50f, bz, 0.58f, 0.12f, 0.58f, floatArrayOf(0.95f, 0.95f, 0.96f), MaterialKind.MATTE_PLASTER, hasCollider = false, blocksCamera = false)
+    }
+    waterZones += WaterZone("Lago Redland", 107.5f, 136.5f, 23.5f, 44.5f, 0.18f)
 
     // Arvores e postes dos bairros novos
     val newTrees = ArrayList<Vec3>()
@@ -945,8 +953,8 @@ class GhostCityWorld {
       // Parked pickup no Posto Redland (sudoeste)
       VehicleState(
         id = "car_posto",
-        displayName = "Redland Pickup",
-        kind = VehicleKind.CITY_SEDAN,
+        displayName = "SUV do Posto",
+        kind = VehicleKind.SUV,
         colorRgb = floatArrayOf(0.86f, 0.18f, 0.28f),
         position = Vec3(-52f, 0f, 36f),
         yawDeg = 180f,
@@ -1017,8 +1025,8 @@ class GhostCityWorld {
       // 2.1: trafego nas rodovias entre as cidades (ida e volta)
       VehicleState(
         id = "traffic_rodovia_leste",
-        displayName = "Sedan BR-430 Leste",
-        kind = VehicleKind.CITY_SEDAN,
+        displayName = "Entregas BR-430 Leste",
+        kind = VehicleKind.DELIVERY,
         colorRgb = floatArrayOf(0.86f, 0.18f, 0.28f),
         position = Vec3(180f, 0f, 3f),
         yawDeg = 90f,
@@ -1059,8 +1067,8 @@ class GhostCityWorld {
       ),
       VehicleState(
         id = "traffic_rodovia_norte_2",
-        displayName = "Compacto BR-430 Norte",
-        kind = VehicleKind.CITY_SEDAN,
+        displayName = "Van BR-430 Norte",
+        kind = VehicleKind.VAN,
         colorRgb = floatArrayOf(0.32f, 0.80f, 0.74f),
         position = Vec3(3f, 0f, -320f),
         yawDeg = 0f,
@@ -1070,6 +1078,55 @@ class GhostCityWorld {
           Vec3(-3f, 0f, -398f), Vec3(3f, 0f, -398f),
         ),
         currentWaypointIdx = 0,
+      ),
+      // 2.2: veiculos de servico e variedade (modelos Kenney Car Kit)
+      VehicleState(
+        id = "car_policia",
+        displayName = "Viatura Redland",
+        kind = VehicleKind.POLICE,
+        colorRgb = floatArrayOf(0.16f, 0.20f, 0.42f),
+        position = Vec3(84f, 0f, 58f),
+        yawDeg = 90f,
+      ),
+      VehicleState(
+        id = "car_bombeiros",
+        displayName = "Bombeiros Redland",
+        kind = VehicleKind.FIRETRUCK,
+        colorRgb = floatArrayOf(0.86f, 0.16f, 0.18f),
+        position = Vec3(-84f, 0f, -56f),
+        yawDeg = 90f,
+      ),
+      VehicleState(
+        id = "car_ambulancia",
+        displayName = "Ambulância Vila Aurora",
+        kind = VehicleKind.AMBULANCE,
+        colorRgb = floatArrayOf(0.94f, 0.94f, 0.96f),
+        position = Vec3(462f, 0f, 54f),
+        yawDeg = 270f,
+      ),
+      VehicleState(
+        id = "car_caminhao",
+        displayName = "Caminhão Porto Alto",
+        kind = VehicleKind.TRUCK,
+        colorRgb = floatArrayOf(0.24f, 0.48f, 0.88f),
+        position = Vec3(58f, 0f, -404f),
+        yawDeg = 180f,
+      ),
+      VehicleState(
+        id = "car_hatch",
+        displayName = "Hatch Esportivo",
+        kind = VehicleKind.HATCHBACK,
+        colorRgb = floatArrayOf(0.92f, 0.55f, 0.16f),
+        position = Vec3(-40f, 0f, 76f),
+        yawDeg = 90f,
+      ),
+      VehicleState(
+        id = "car_van_redcorp",
+        displayName = "Van RedCorp",
+        kind = VehicleKind.VAN,
+        colorRgb = floatArrayOf(0.12f, 0.55f, 0.58f),
+        position = Vec3(32f, 0f, 24f),
+        yawDeg = 0f,
       ),
       // Dirigiveis estacionados nas cidades novas
       VehicleState(
