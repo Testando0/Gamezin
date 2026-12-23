@@ -43,11 +43,15 @@ jobs:
       - name: Prepare APK filename
         run: cp app/build/outputs/apk/debug/app-debug.apk REDGOV-GhostCity.apk
 
+    # Artifact é só cópia de conveniência: se a cota de artifacts da
+      # conta estourar, não pode impedir a publicação no Release.
       - name: Upload APK Artifact
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: REDGOV-GhostCity-APK
           path: REDGOV-GhostCity.apk
+          retention-days: 7
 
       - name: Publish APK to Latest Release (1-tap mobile download)
         continue-on-error: true
