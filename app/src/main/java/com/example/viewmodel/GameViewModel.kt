@@ -29,11 +29,6 @@ class GameViewModel : ViewModel() {
   companion object {
     private const val KEY_USERNAME = "redgov_username"
     private const val KEY_LAST_ROOM = "redgov_last_room"
-    // 2.8: configurações gráficas (separadas do save do jogo)
-    private const val KEY_GFX_PRESET = "redgov_gfx_preset"
-    private const val KEY_GFX_AUTO = "redgov_gfx_auto"
-    private const val KEY_GFX_MOTION_BLUR = "redgov_gfx_motion_blur"
-    private const val KEY_GFX_MOTION_BLUR_INTENSITY = "redgov_gfx_motion_blur_intensity"
     // 2.4: save do jogo = mapa da simulacao gravado com este prefixo
     // (redgov_save_cash, redgov_save_bank, redgov_save_ownedCars, ...)
     private const val SAVE_PREFIX = "redgov_save_"
@@ -49,7 +44,6 @@ class GameViewModel : ViewModel() {
   val simulation = GameSimulation(world, soundEngine)
 
   val hudState: StateFlow<HudSnapshot> = simulation.hudState
-  val graphicsDiagnostics = simulation.graphicsDiagnostics
   val activeShop: StateFlow<ShopDefinition?> = simulation.activeShop
   val projectedNametags: StateFlow<List<ProjectedNametag>> = simulation.projectedNametags
 
@@ -88,26 +82,6 @@ class GameViewModel : ViewModel() {
       simulation.loadState(saved)
     }
     simulation.onPersist = { saveGame() }
-
-    // 2.8: restaura preset/automático/motion blur se o jogador já escolheu;
-    // sem nada salvo, o padrão por RAM da MainActivity continua valendo.
-    val savedPreset = GraphicsPreset.fromSavedName(sharedPrefs.getString(KEY_GFX_PRESET, null))
-    if (savedPreset != null) {
-      simulation.restoreGraphicsSettings(
-        preset = savedPreset,
-        auto = sharedPrefs.getBoolean(KEY_GFX_AUTO, true),
-        motionBlur = sharedPrefs.getBoolean(KEY_GFX_MOTION_BLUR, true),
-        motionBlurIntensityValue = sharedPrefs.getFloat(KEY_GFX_MOTION_BLUR_INTENSITY, 0.5f),
-      )
-    }
-    simulation.onGraphicsSettingsChanged = { preset, auto, motionBlur, intensity ->
-      prefs?.edit()
-        ?.putString(KEY_GFX_PRESET, preset.name)
-        ?.putBoolean(KEY_GFX_AUTO, auto)
-        ?.putBoolean(KEY_GFX_MOTION_BLUR, motionBlur)
-        ?.putFloat(KEY_GFX_MOTION_BLUR_INTENSITY, intensity)
-        ?.apply()
-    }
   }
 
   /** Grava o estado atual da simulacao nas SharedPreferences. */
@@ -164,14 +138,6 @@ class GameViewModel : ViewModel() {
 
   fun setGraphicsPreset(preset: GraphicsPreset) {
     simulation.setGraphicsPreset(preset)
-  }
-
-  fun setGraphicsAuto(auto: Boolean) {
-    simulation.setGraphicsAuto(auto)
-  }
-
-  fun setMotionBlur(enabled: Boolean, intensity: Float) {
-    simulation.setMotionBlur(enabled, intensity)
   }
 
   fun buyItem(item: ShopItem, consumeImmediately: Boolean) {

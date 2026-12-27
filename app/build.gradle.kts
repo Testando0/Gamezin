@@ -16,15 +16,8 @@ android {
     applicationId = "com.aistudio.redgov.gxcty"
     minSdk = 24
     targetSdk = 36
-    versionCode = 30
-    versionName = "2.8.0"
-
-    // WebRTC (voz P2P) traz libjingle para 4 arquiteturas; x86/x86_64 são
-    // só emulador. Manter arm64-v8a + armeabi-v7a cobre celulares reais
-    // (64 e 32 bits) e corta ~25 MB do APK (65,3 MB -> ~40 MB estimado).
-    ndk {
-      abiFilters += listOf("arm64-v8a", "armeabi-v7a")
-    }
+    versionCode = 31
+    versionName = "2.7.1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -50,8 +43,7 @@ android {
   buildTypes {
     release {
       isCrunchPngs = false
-      isMinifyEnabled = true
-      isShrinkResources = true
+      isMinifyEnabled = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.

@@ -504,10 +504,6 @@ data class HudSnapshot(
   val minimapRemotePlayers: List<MinimapMarker> = emptyList(),
   val inventory: List<InventoryItem> = emptyList(),
   val graphicsPreset: GraphicsPreset = GraphicsPreset.MEDIO,
-  /** 2.8: modo Automático (governador adaptativo) ligado; preset = teto. */
-  val graphicsAuto: Boolean = true,
-  val motionBlurEnabled: Boolean = true,
-  val motionBlurIntensity: Float = 0.5f,
   val fps: Int = 60,
   val toastMessage: String? = null,
   val multiplayerStatus: MultiplayerStatus = MultiplayerStatus.DISCONNECTED,

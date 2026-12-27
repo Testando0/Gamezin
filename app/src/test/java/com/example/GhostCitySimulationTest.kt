@@ -76,12 +76,9 @@ class GhostCitySimulationTest {
     assertTrue(GraphicsPreset.LEVE.useBlobShadows)
     assertTrue(!GraphicsPreset.LEVE.useDynamicShadows)
 
-    // Seleção manual desliga o Automático
-    assertTrue(!sim.hudState.value.graphicsAuto)
-
-    sim.setGraphicsPreset(GraphicsPreset.ULTRA)
-    assertEquals(GraphicsPreset.ULTRA, sim.hudState.value.graphicsPreset)
-    assertTrue(GraphicsPreset.ULTRA.useReflections && GraphicsPreset.ULTRA.useBloom && GraphicsPreset.ULTRA.useSsao)
+    sim.setGraphicsPreset(GraphicsPreset.MAXIMO)
+    assertEquals(GraphicsPreset.MAXIMO, sim.hudState.value.graphicsPreset)
+    assertTrue(GraphicsPreset.MAXIMO.useReflections && GraphicsPreset.MAXIMO.useBloom && GraphicsPreset.MAXIMO.useSsao)
   }
 
   @Test

@@ -68,7 +68,6 @@ class MainActivity : ComponentActivity() {
         val activeShop by gameViewModel.activeShop.collectAsStateWithLifecycle()
         val activeModal by gameViewModel.activeModal.collectAsStateWithLifecycle()
         val nametags by gameViewModel.projectedNametags.collectAsStateWithLifecycle()
-        val graphicsDiagnostics by gameViewModel.graphicsDiagnostics.collectAsStateWithLifecycle()
         val lastRoom by gameViewModel.lastRoom.collectAsStateWithLifecycle()
         var showCover by remember { mutableStateOf(true) }
 
@@ -108,7 +107,6 @@ class MainActivity : ComponentActivity() {
               Lifecycle.Event.ON_PAUSE -> {
                 glSurfaceView.onPause()
                 gameViewModel.simulation.shutdownVoice() // 2.5: libera mic em background
-                gameViewModel.simulation.stopAmbientAudio() // 2.8: ambiente/motor param em background
                 gameViewModel.saveGame() // 2.4: salva ao sair/minimizar
               }
               else -> Unit
@@ -186,13 +184,7 @@ class MainActivity : ComponentActivity() {
             ActiveModal.GRAPHICS_SETTINGS -> GraphicsSettingsModal(
               currentPreset = hud.graphicsPreset,
               fps = hud.fps,
-              autoQuality = hud.graphicsAuto,
-              motionBlurEnabled = hud.motionBlurEnabled,
-              motionBlurIntensity = hud.motionBlurIntensity,
-              diagnostics = graphicsDiagnostics,
               onSelectPreset = gameViewModel::setGraphicsPreset,
-              onToggleAuto = gameViewModel::setGraphicsAuto,
-              onMotionBlurChanged = gameViewModel::setMotionBlur,
               onDismiss = gameViewModel::closeModals,
             )
 
