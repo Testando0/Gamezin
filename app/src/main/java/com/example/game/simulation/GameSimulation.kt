@@ -1,5 +1,7 @@
 package com.example.game.simulation
 
+import com.example.engine.graphics.EnvironmentCycle
+import com.example.engine.graphics.GraphicsDiagnostics
 import com.example.engine.graphics.GraphicsPreset
 import com.example.engine.math.AABB
 import com.example.engine.math.Vec3
@@ -8,6 +10,7 @@ import com.example.engine.math.lerp
 import com.example.engine.math.lerpAngleDeg
 import com.example.engine.math.lerpVec3
 import com.example.engine.math.wrapAngleDeg
+import com.example.game.audio.AmbienceRegion
 import com.example.game.audio.SoundEffectsEngine
 import com.example.game.model.CarCatalog
 import com.example.game.model.ContextualAction
@@ -72,7 +75,11 @@ class GameSimulation(
     val tracers: List<TracerEffect>,
     val cameraPos: Vec3,
     val cameraTarget: Vec3,
+    /** Preset escolhido/teto do Automático; o efetivo quem decide é o renderer. */
     val graphicsPreset: GraphicsPreset,
+    val graphicsAuto: Boolean = true,
+    val motionBlurEnabled: Boolean = true,
+    val motionBlurIntensity: Float = 0.5f,
     val elapsedTime: Float,
     val elevator: ElevatorState = ElevatorState(),
   )
@@ -91,7 +98,11 @@ class GameSimulation(
   private val chatMessages = ArrayList<ChatMessage>()
 
   private var graphicsPreset = GraphicsPreset.MEDIO
+  private var graphicsAuto = true
+  private var motionBlurEnabled = true
+  private var motionBlurIntensity = 0.5f
   private var measuredFps = 60
+  private var ambienceAccum = 10f // força a 1ª atualização do ambiente já no início
   private var elapsedTime = 0f
   private var isPaused = false
 
@@ -320,16 +331,16 @@ class GameSimulation(
       }
 
       override fun onRemoteHorn(pos: Vec3) {
-        var playAudio = false
+        var listener: Vec3? = null
+        var listenerYaw = 0f
         synchronized(stateLock) {
-          if (player.position.xzDistanceTo(pos) < 38f) {
-            playAudio = true
+          if (player.position.xzDistanceTo(pos) < 60f) {
+            listener = player.position
+            listenerYaw = player.yawDeg
             scareNpcsAround(pos, 15f)
           }
         }
-        if (playAudio) {
-          sfx.playCarHorn()
-        }
+        listener?.let { sfx.playCarHornAt(it, pos, listenerYaw) }
       }
 
       override fun onChatMessage(senderId: String, username: String, message: String) {
@@ -402,6 +413,13 @@ class GameSimulation(
 
   private val _projectedNametags = MutableStateFlow<List<ProjectedNametag>>(emptyList())
   val projectedNametags: StateFlow<List<ProjectedNametag>> = _projectedNametags.asStateFlow()
+
+  /** Diagnóstico do renderer (~2x/s), fora do HUD p/ não empurrar snapshot à toa. */
+  private val _graphicsDiagnostics = MutableStateFlow(GraphicsDiagnostics())
+  val graphicsDiagnostics: StateFlow<GraphicsDiagnostics> = _graphicsDiagnostics.asStateFlow()
+
+  /** Ligado pelo ViewModel: persiste preset/automático/motion blur (2.8). */
+  @Volatile var onGraphicsSettingsChanged: ((GraphicsPreset, Boolean, Boolean, Float) -> Unit)? = null
 
   private val frameVehiclesBuffer = ArrayList<VehicleState>(8)
   private val frameNpcsBuffer = ArrayList<NpcState>(16)
@@ -599,15 +617,48 @@ class GameSimulation(
     }
   }
 
+  /**
+   * Primeira abertura (sem nada salvo): teto do Automático pela RAM total.
+   * O preset efetivo inicial é conservador (A14 4GB abre em LEVE, como
+   * antes) e o governador só sobe se o aparelho sustentar FPS.
+   */
   fun initDefaultPresetIfNeeded(totalRamMb: Long) {
     if (hasInitializedPreset) return
     hasInitializedPreset = true
-    if (totalRamMb in 1..4600) {
-      synchronized(stateLock) {
-        graphicsPreset = GraphicsPreset.LEVE
-      }
-      pushHudNow()
+    synchronized(stateLock) {
+      graphicsPreset = GraphicsPreset.autoCeilingForRam(totalRamMb)
+      graphicsAuto = true
     }
+    pushHudNow()
+  }
+
+  /** Restaura o que o jogador escolheu (SharedPreferences), sem tocar no save. */
+  fun restoreGraphicsSettings(
+    preset: GraphicsPreset,
+    auto: Boolean,
+    motionBlur: Boolean,
+    motionBlurIntensityValue: Float,
+  ) {
+    synchronized(stateLock) {
+      graphicsPreset = preset
+      graphicsAuto = auto
+      motionBlurEnabled = motionBlur
+      motionBlurIntensity = motionBlurIntensityValue.coerceIn(0f, 1f)
+      hasInitializedPreset = true
+    }
+    pushHudNow()
+  }
+
+  private fun notifyGraphicsSettingsChanged() {
+    val snapshot = synchronized(stateLock) {
+      listOf<Any>(graphicsPreset, graphicsAuto, motionBlurEnabled, motionBlurIntensity)
+    }
+    onGraphicsSettingsChanged?.invoke(
+      snapshot[0] as GraphicsPreset,
+      snapshot[1] as Boolean,
+      snapshot[2] as Boolean,
+      snapshot[3] as Float,
+    )
   }
 
   fun setPaused(paused: Boolean) {
@@ -817,17 +868,55 @@ class GameSimulation(
     }
   }
 
+  /** Seleção manual desliga o Automático (o jogador manda no preset). */
   fun setGraphicsPreset(preset: GraphicsPreset) {
     synchronized(stateLock) {
       graphicsPreset = preset
+      graphicsAuto = false
       hasInitializedPreset = true
-      showToast("Perfil gráfico alterado: ${preset.title}")
+      showToast("Perfil gráfico: ${preset.title} (manual)")
     }
+    notifyGraphicsSettingsChanged()
+    pushHudNow()
+  }
+
+  fun setGraphicsAuto(auto: Boolean) {
+    synchronized(stateLock) {
+      graphicsAuto = auto
+      hasInitializedPreset = true
+      showToast(
+        if (auto) "Qualidade automática ligada (teto: ${graphicsPreset.title})"
+        else "Qualidade automática desligada (${graphicsPreset.title})",
+      )
+    }
+    notifyGraphicsSettingsChanged()
+    pushHudNow()
+  }
+
+  fun setMotionBlur(enabled: Boolean, intensity: Float) {
+    synchronized(stateLock) {
+      motionBlurEnabled = enabled
+      motionBlurIntensity = intensity.coerceIn(0f, 1f)
+    }
+    notifyGraphicsSettingsChanged()
     pushHudNow()
   }
 
   fun updateMeasuredFps(fps: Int) {
     measuredFps = fps
+  }
+
+  /** Chamado pelo renderer ~2x/s; não empurra HUD, só o flow do diagnóstico. */
+  fun updateGraphicsDiagnostics(diagnostics: GraphicsDiagnostics) {
+    _graphicsDiagnostics.value = diagnostics
+    measuredFps = diagnostics.fps
+  }
+
+  /** Background: para ambiente/motor; o próximo step religa o ambiente. */
+  fun stopAmbientAudio() {
+    sfx.stopAmbience()
+    sfx.stopEngine()
+    synchronized(stateLock) { ambienceAccum = 10f }
   }
 
   fun closeShop() {
@@ -1822,6 +1911,23 @@ class GameSimulation(
         _hudState.value = buildHudSnapshot()
       }
 
+      // Ambiente procedural por região/hora (2.8), conferido 1x/s.
+      ambienceAccum += dt
+      if (ambienceAccum >= 1f) {
+        ambienceAccum = 0f
+        val area = detectCurrentArea()
+        val region = when {
+          area.contains("Nadando") || area.contains("Lago") || area.contains("Rio") ->
+            AmbienceRegion.WATER
+          area.contains("Parque") || area.contains("Praça") -> AmbienceRegion.PARK
+          area.contains("Rodovia") -> AmbienceRegion.HIGHWAY
+          area.contains("Apartamento") || area.contains("Residencial") ||
+            area.contains("Elevador") -> AmbienceRegion.INTERIOR
+          else -> AmbienceRegion.CITY
+        }
+        sfx.updateAmbience(region, EnvironmentCycle.stateAt(elapsedTime).nightFactor)
+      }
+
       frameVehiclesBuffer.clear()
       frameVehiclesBuffer.addAll(vehicles)
       frameNpcsBuffer.clear()
@@ -1838,6 +1944,9 @@ class GameSimulation(
         cameraPos = smoothCamPos,
         cameraTarget = smoothCamTarget,
         graphicsPreset = graphicsPreset,
+        graphicsAuto = graphicsAuto,
+        motionBlurEnabled = motionBlurEnabled,
+        motionBlurIntensity = motionBlurIntensity,
         elapsedTime = elapsedTime,
         elevator = elevator,
       )
@@ -2269,7 +2378,7 @@ class GameSimulation(
           }
         }
         if (crashed) {
-          sfx.playCrash()
+          sfx.playCrashAt(player.position, Vec3(nextX, v.position.y, nextZ), player.yawDeg)
           val impact = abs(speedBeforeHit)
           if (impact > 7f) {
             damageNow = (damageNow + (impact - 6f) * 2.2f).coerceAtMost(100f)
@@ -2877,7 +2986,7 @@ class GameSimulation(
       val spread = if (missed) (kotlin.random.Random.nextFloat() - 0.5f) * 3.2f else 0f
       val to = Vec3(target.x - dirZ * spread, target.y + 1.15f, target.z + dirX * spread)
       tracers.add(TracerEffect(from = from, to = to, timer = 0.12f))
-      sfx.playGunshot(WeaponKind.PISTOL)
+      sfx.playGunshotAt(WeaponKind.PISTOL, player.position, from, player.yawDeg)
       if (!missed) {
         if (targetIsLocalPlayer) {
           val dmg = when {
@@ -3716,6 +3825,9 @@ class GameSimulation(
       minimapRemotePlayers = markers.filter { it.kind == MarkerKind.REMOTE_PLAYER },
       inventory = inventory.toList(),
       graphicsPreset = graphicsPreset,
+      graphicsAuto = graphicsAuto,
+      motionBlurEnabled = motionBlurEnabled,
+      motionBlurIntensity = motionBlurIntensity,
       fps = measuredFps,
       toastMessage = toastText,
       multiplayerStatus = multiplayerStatus,

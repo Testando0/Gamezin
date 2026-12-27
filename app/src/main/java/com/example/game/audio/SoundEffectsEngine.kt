@@ -3,7 +3,11 @@ package com.example.game.audio
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import com.example.engine.math.Vec3
 import com.example.game.model.WeaponKind
+import java.util.concurrent.Semaphore
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -25,16 +29,37 @@ import kotlin.random.Random
 class SoundEffectsEngine {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
   private val sampleRate = 44100
+
+  /**
+   * Teto de vozes one-shot simultâneas (2.8): sem isso, tiro+buzina+batida
+   * criavam AudioTracks sem limite. Excedente é descartado, nunca enfileirado.
+   */
+  private val oneShotVoices = Semaphore(MAX_ONE_SHOT_VOICES)
+
+  // Ambiente procedural (2.8): um único loop, guarda anti-duplicação.
+  private val ambienceRunning = AtomicBoolean(false)
+  private val ambienceGeneration = AtomicInteger(0)
+  @Volatile private var ambienceRegion = AmbienceRegion.CITY
+  @Volatile private var ambienceNight = 0f
   @Volatile private var lastHornTimeMs = 0L
   @Volatile private var lastShotTimeMs = 0L
 
   // Estado do motor continuo
-  @Volatile private var engineRunning = false
+  private val engineRunning = AtomicBoolean(false)
+  private val engineGeneration = AtomicInteger(0)
   @Volatile private var engineRpm = 0f // 0..1
   @Volatile private var engineLoad = 0f // 0..1 acelerador
   @Volatile private var engineNitro = false // 2.4: nitro sobe o pitch + chiado
 
-  fun playGunshot(weapon: WeaponKind) {
+  fun playGunshot(weapon: WeaponKind) = playGunshotMixed(weapon, SpatialAudio.CENTER)
+
+  /** Tiro posicional (NPC/remoto): atenuação + pan pela posição real. */
+  fun playGunshotAt(weapon: WeaponKind, listener: Vec3, source: Vec3, listenerYawDeg: Float) {
+    val mix = SpatialAudio.mix(listener, source, listenerYawDeg, maxDistance = 70f)
+    if (mix.isAudible) playGunshotMixed(weapon, mix)
+  }
+
+  private fun playGunshotMixed(weapon: WeaponKind, mix: SpatialAudio.Mix) {
     val now = System.currentTimeMillis()
     val minGap = when (weapon) {
       WeaponKind.SMG -> 55L
@@ -54,7 +79,7 @@ class SoundEffectsEngine {
     val random = Random(now)
     var lpNoise = 0.0
     var hpPrev = 0.0
-    playToneBuffer(durationSec = duration) { t, _ ->
+    playToneBuffer(durationSec = duration, mix = mix) { t, _ ->
       val white = random.nextDouble(-1.0, 1.0)
       // Crack: ruido passa-alta com decaimento rapidissimo (o "estalo" do tiro)
       val hp = white - hpPrev
@@ -82,18 +107,19 @@ class SoundEffectsEngine {
     engineRpm = (abs(speedKmh) / 110f).coerceIn(0f, 1f)
     engineLoad = if (throttle) 1f else 0.25f
     engineNitro = nitroBoost
-    if (!engineRunning) {
-      engineRunning = true
-      scope.launch { engineLoop() }
+    if (engineRunning.compareAndSet(false, true)) {
+      val generation = engineGeneration.incrementAndGet()
+      scope.launch { engineLoop(generation) }
     }
   }
 
   fun stopEngine() {
-    engineRunning = false
+    engineGeneration.incrementAndGet()
+    engineRunning.set(false)
     engineNitro = false
   }
 
-  private fun engineLoop() {
+  private fun engineLoop(generation: Int) {
     var track: AudioTrack? = null
     try {
       val chunk = 2048
@@ -119,7 +145,7 @@ class SoundEffectsEngine {
       val random = Random(42)
       var phase = 0.0
       var lp = 0.0
-      while (engineRunning) {
+      while (engineRunning.get() && generation == engineGeneration.get()) {
         // Marcha lenta ~55Hz de combustao, sobe com RPM e carga
         val baseFreq = 52.0 + engineRpm * 165.0 + engineLoad * 22.0 +
           if (engineNitro) 58.0 else 0.0
@@ -161,10 +187,17 @@ class SoundEffectsEngine {
     }
   }
 
-  fun playCrash() {
+  fun playCrash() = playCrashMixed(SpatialAudio.CENTER)
+
+  fun playCrashAt(listener: Vec3, source: Vec3, listenerYawDeg: Float) {
+    val mix = SpatialAudio.mix(listener, source, listenerYawDeg, maxDistance = 55f)
+    if (mix.isAudible) playCrashMixed(mix)
+  }
+
+  private fun playCrashMixed(mix: SpatialAudio.Mix) {
     val random = Random(System.nanoTime())
     var lp = 0.0
-    playToneBuffer(durationSec = 0.55f) { t, _ ->
+    playToneBuffer(durationSec = 0.55f, mix = mix) { t, _ ->
       val white = random.nextDouble(-1.0, 1.0)
       lp += 0.30 * (white - lp)
       val metal = (sin(2.0 * PI * 317.0 * t) + 0.6 * sin(2.0 * PI * 523.0 * t) + 0.4 * sin(2.0 * PI * 891.0 * t)) *
@@ -174,12 +207,19 @@ class SoundEffectsEngine {
     }
   }
 
-  fun playCarHorn() {
+  fun playCarHorn() = playCarHornMixed(SpatialAudio.CENTER)
+
+  fun playCarHornAt(listener: Vec3, source: Vec3, listenerYawDeg: Float) {
+    val mix = SpatialAudio.mix(listener, source, listenerYawDeg, maxDistance = 60f)
+    if (mix.isAudible) playCarHornMixed(mix)
+  }
+
+  private fun playCarHornMixed(mix: SpatialAudio.Mix) {
     val now = System.currentTimeMillis()
     if (now - lastHornTimeMs < 350L) return
     lastHornTimeMs = now
     // Buzina bitonal rica (400 + 505 Hz) com harmonicos e ataque natural
-    playToneBuffer(durationSec = 0.42f) { t, env ->
+    playToneBuffer(durationSec = 0.42f, mix = mix) { t, env ->
       val attack = (t / 0.025).coerceAtMost(1.0)
       val s = sin(2.0 * PI * 400.0 * t) + sin(2.0 * PI * 505.0 * t) +
         0.35 * sin(2.0 * PI * 800.0 * t) + 0.28 * sin(2.0 * PI * 1010.0 * t) +
@@ -271,17 +311,151 @@ class SoundEffectsEngine {
     return y.coerceIn(-1.0, 1.0).toFloat()
   }
 
-  private fun playToneBuffer(durationSec: Float, generator: (Double, Double) -> Float) {
+  /**
+   * Ambiente procedural por região/hora (2.8), volume baixo, sem arquivos:
+   * cidade = rumor grave + vento; parque = vento + pássaros de dia;
+   * água = ruído com swell; rodovia = vento de pista; interior = quase nada.
+   * Chamar repetido só atualiza os parâmetros; nunca duplica o loop.
+   */
+  fun updateAmbience(region: AmbienceRegion, nightFactor: Float) {
+    ambienceRegion = region
+    ambienceNight = nightFactor.coerceIn(0f, 1f)
+    if (ambienceRunning.compareAndSet(false, true)) {
+      val generation = ambienceGeneration.incrementAndGet()
+      scope.launch { ambienceLoop(generation) }
+    }
+  }
+
+  fun stopAmbience() {
+    ambienceGeneration.incrementAndGet()
+    ambienceRunning.set(false)
+  }
+
+  private fun ambienceLoop(generation: Int) {
+    var track: AudioTrack? = null
+    try {
+      val chunk = 2048
+      track = AudioTrack.Builder()
+        .setAudioAttributes(
+          AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_GAME)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+        )
+        .setAudioFormat(
+          AudioFormat.Builder()
+            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+            .setSampleRate(sampleRate)
+            .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+            .build()
+        )
+        .setTransferMode(AudioTrack.MODE_STREAM)
+        .setBufferSizeInBytes(chunk * 2 * 2)
+        .build()
+      track.play()
+      val pcm = ShortArray(chunk * 2)
+      val random = Random(1234)
+      var lpLeft = 0.0
+      var lpRight = 0.0
+      var sampleIndex = 0L
+      var birdPhase = 0.0
+      var nextBirdAt = sampleRate * 2L
+      while (ambienceRunning.get() && generation == ambienceGeneration.get()) {
+        val region = ambienceRegion
+        val night = ambienceNight
+        val baseGain = when (region) {
+          AmbienceRegion.CITY -> 0.050
+          AmbienceRegion.PARK -> 0.042
+          AmbienceRegion.WATER -> 0.058
+          AmbienceRegion.HIGHWAY -> 0.055
+          AmbienceRegion.INTERIOR -> 0.012
+        } * (1.0 - night * 0.35)
+        val filterCoeff = when (region) {
+          AmbienceRegion.WATER -> 0.10
+          AmbienceRegion.PARK -> 0.05
+          AmbienceRegion.HIGHWAY -> 0.16
+          AmbienceRegion.INTERIOR -> 0.03
+          AmbienceRegion.CITY -> 0.07
+        }
+        for (i in 0 until chunk) {
+          val t = sampleIndex.toDouble() / sampleRate
+          // Vento/água: ruído filtrado com respiração lenta, canais decorrelacionados
+          lpLeft += filterCoeff * (random.nextDouble(-1.0, 1.0) - lpLeft)
+          lpRight += filterCoeff * (random.nextDouble(-1.0, 1.0) - lpRight)
+          val swell = 0.75 + 0.25 * sin(2.0 * PI * 0.07 * t) *
+            if (region == AmbienceRegion.WATER) 1.6 else 1.0
+          var left = lpLeft * baseGain * swell
+          var right = lpRight * baseGain * swell
+          if (region == AmbienceRegion.CITY || region == AmbienceRegion.HIGHWAY) {
+            // Rumor distante de trânsito
+            val rumble = sin(2.0 * PI * 46.0 * t) * 0.10 * baseGain
+            left += rumble
+            right += rumble
+          }
+          if (region == AmbienceRegion.PARK && night < 0.4f) {
+            // Pássaros de dia: chirps curtos esparsos
+            if (sampleIndex >= nextBirdAt) {
+              birdPhase = 0.0
+              nextBirdAt = sampleIndex + sampleRate * (2 + random.nextInt(5))
+            }
+            if (birdPhase < 0.22) {
+              val chirpFreq = 2600.0 + 900.0 * sin(birdPhase * 55.0)
+              val chirp = sin(2.0 * PI * chirpFreq * birdPhase) *
+                sin(PI * birdPhase / 0.22) * 0.035 * (1.0 - night)
+              left += chirp
+              right += chirp * 0.8
+              birdPhase += 1.0 / sampleRate
+            }
+          }
+          if (region == AmbienceRegion.PARK && night >= 0.4f) {
+            // Grilos à noite no parque
+            val cricket = sin(2.0 * PI * 4200.0 * t) *
+              (0.5 + 0.5 * sin(2.0 * PI * 13.0 * t)) * 0.012 * night
+            left += cricket
+            right += cricket
+          }
+          pcm[i * 2] = (left.coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
+          pcm[i * 2 + 1] = (right.coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
+          sampleIndex++
+        }
+        track.write(pcm, 0, pcm.size)
+      }
+    } catch (_: Throwable) {
+      // audio indisponivel: ignora
+    } finally {
+      if (generation == ambienceGeneration.get()) ambienceRunning.set(false)
+      try {
+        track?.stop()
+        track?.release()
+      } catch (_: Throwable) {
+      }
+    }
+  }
+
+  private fun playToneBuffer(
+    durationSec: Float,
+    mix: SpatialAudio.Mix = SpatialAudio.CENTER,
+    generator: (Double, Double) -> Float,
+  ) {
+    if (!mix.isAudible) return
+    if (!oneShotVoices.tryAcquire()) return // teto de vozes: descarta o excedente
     scope.launch {
       try {
         val numSamples = (sampleRate * durationSec).toInt().coerceAtLeast(256)
-        val pcm = ShortArray(numSamples)
+        val stereo = mix.left != 1f || mix.right != 1f
+        val channels = if (stereo) 2 else 1
+        val pcm = ShortArray(numSamples * channels)
         for (i in 0 until numSamples) {
           val t = i.toDouble() / sampleRate
           val fadeIn = (i / (sampleRate * 0.004)).coerceAtMost(1.0)
           val fadeOut = ((numSamples - i) / (sampleRate * 0.03)).coerceAtMost(1.0)
           val sample = generator(t, fadeIn * fadeOut).coerceIn(-1f, 1f)
-          pcm[i] = (sample * Short.MAX_VALUE).toInt().toShort()
+          if (stereo) {
+            pcm[i * 2] = (sample * mix.left * Short.MAX_VALUE).toInt().toShort()
+            pcm[i * 2 + 1] = (sample * mix.right * Short.MAX_VALUE).toInt().toShort()
+          } else {
+            pcm[i] = (sample * Short.MAX_VALUE).toInt().toShort()
+          }
         }
 
         val track = AudioTrack.Builder()
@@ -295,7 +469,9 @@ class SoundEffectsEngine {
             AudioFormat.Builder()
               .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
               .setSampleRate(sampleRate)
-              .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+              .setChannelMask(
+                if (stereo) AudioFormat.CHANNEL_OUT_STEREO else AudioFormat.CHANNEL_OUT_MONO,
+              )
               .build()
           )
           .setTransferMode(AudioTrack.MODE_STATIC)
@@ -309,7 +485,13 @@ class SoundEffectsEngine {
         track.release()
       } catch (_: Throwable) {
         // Ignore audio errors on headless/muted environments
+      } finally {
+        oneShotVoices.release()
       }
     }
+  }
+
+  companion object {
+    const val MAX_ONE_SHOT_VOICES = 8
   }
 }

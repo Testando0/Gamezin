@@ -8,6 +8,7 @@ import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.opengl.GLES32
+import android.os.Debug
 import android.opengl.GLSurfaceView
 import android.opengl.GLUtils
 import com.example.engine.math.Mat4
@@ -80,6 +81,16 @@ class GhostCityRenderer(
     val uEnhancedAmbient = GLES32.glGetUniformLocation(program, "uEnhancedAmbient")
     val uShadowMap = GLES32.glGetUniformLocation(program, "uShadowMap")
     val uShadowTexelSize = GLES32.glGetUniformLocation(program, "uShadowTexelSize")
+    // 2.8: ambiente dinâmico (ciclo dia/noite). Locations podem ser -1 se o
+    // shader não declarar; todo uso passa por guarda.
+    val uSunColor = GLES32.glGetUniformLocation(program, "uSunColor")
+    val uAmbientSky = GLES32.glGetUniformLocation(program, "uAmbientSky")
+    val uAmbientGround = GLES32.glGetUniformLocation(program, "uAmbientGround")
+    val uSkyZenith = GLES32.glGetUniformLocation(program, "uSkyZenith")
+    val uSkyHorizon = GLES32.glGetUniformLocation(program, "uSkyHorizon")
+    val uNightFactor = GLES32.glGetUniformLocation(program, "uNightFactor")
+    val uShadowStrength = GLES32.glGetUniformLocation(program, "uShadowStrength")
+    val uExposure = GLES32.glGetUniformLocation(program, "uExposure")
   }
 
   private var worldU: WorldUniforms? = null
@@ -87,9 +98,18 @@ class GhostCityRenderer(
 
   private var uShadowModel = -1
   private var uShadowLightMat = -1
-  private var uBlobModel = -1
   private var uBlobVp = -1
-  private var uBlobAlpha = -1
+
+  // Blob shadows instanciadas (2.8): VAO próprio + buffer dinâmico reutilizado
+  private var blobVao = 0
+  private var blobQuadVbo = 0
+  private var blobQuadEbo = 0
+  private var blobInstanceVbo = 0
+  private val blobInstanceData = FloatArray(MAX_BLOB_INSTANCES * 8)
+  private val blobInstanceBuffer = ByteBuffer
+    .allocateDirect(MAX_BLOB_INSTANCES * 8 * 4)
+    .order(ByteOrder.nativeOrder())
+    .asFloatBuffer()
   private var uSignModel = -1
   private var uSignVp = -1
   private var uSignTex = -1
@@ -97,8 +117,16 @@ class GhostCityRenderer(
   private var uSkyVp = -1
   private var uSkySun = -1
   private var uSkyTime = -1
+  private var uSkyZenith = -1
+  private var uSkyHorizon = -1
+  private var uSkySunColor = -1
+  private var uSkyNight = -1
   private var uFastSkyVp = -1
   private var uFastSkySun = -1
+  private var uFastSkyZenith = -1
+  private var uFastSkyHorizon = -1
+  private var uFastSkySunColor = -1
+  private var uFastSkyNight = -1
   private var uPostScene = -1
   private var uPostDepth = -1
   private var uPostTexel = -1
@@ -108,9 +136,13 @@ class GhostCityRenderer(
   private var uPostVol = -1
   private var uPostSunPos = -1
   private var uPostSunVis = -1
+  private var uPostSunColor = -1
+  private var uPostFar = -1
+  private var uPostExposure = -1
+  private var uPostMotionBlur = -1
 
   // GPU Meshes
-  private lateinit var batchedStaticWorldMesh: GpuMesh
+  private var staticChunks: List<StaticWorldChunk> = emptyList()
   private var modelChunks: List<ModelChunk> = emptyList()
   private lateinit var cubeMesh: GpuMesh
   private lateinit var sphereMesh: GpuMesh
@@ -168,8 +200,30 @@ class GhostCityRenderer(
   private val lightSpaceMatrix = FloatArray(16)
   private val modelMatrix = FloatArray(16)
 
-  private val sunDir = Vec3(-0.62f, 0.42f, 0.38f).normalized() // golden hour: sol baixo, sombras longas
-  private val fogColor = floatArrayOf(0.93f, 0.72f, 0.58f) // neblina quente do fim de tarde
+  // 2.8: ambiente do ciclo dia/noite (começa no golden hour da 2.7.1)
+  private var environment: EnvironmentCycle.State = EnvironmentCycle.stateAt(0f)
+  private val sunDir: Vec3 get() = environment.sunDir
+  private val fogColor: FloatArray get() = environment.fogColor
+
+  // 2.8: frustum culling (câmera + luz), governador adaptativo e diagnóstico
+  private val cameraFrustum = Frustum()
+  private val lightFrustum = Frustum()
+  private val governor = AdaptiveQualityGovernor(
+    GraphicsPreset.MEDIO,
+    GraphicsPreset.LEVE,
+  )
+  private var governorInitialized = false
+  private var lastRequestedPreset: GraphicsPreset? = null
+  private var lastAutoQuality: Boolean? = null
+  private var currentPreset: GraphicsPreset = GraphicsPreset.LEVE
+  private var dynamicShadowActive = false
+  private val frameStats = FrameTimeStats()
+  private var diagnosticsAccumSec = 0f
+  private var modelChunksDrawn = 0
+  private var staticChunksDrawn = 0
+  private var prevCameraForward: Vec3? = null
+  private var motionBlurUvX = 0f
+  private var motionBlurUvY = 0f
 
   private var activeWorldProgram = 0
   private var activeUModel = -1
@@ -193,6 +247,12 @@ class GhostCityRenderer(
     fastWorldProgram = 0
     shadowProgram = 0
     blobProgram = 0
+    blobVao = 0
+    blobQuadVbo = 0
+    blobQuadEbo = 0
+    blobInstanceVbo = 0
+    governorInitialized = false
+    prevCameraForward = null
     signProgram = 0
     signTextureId = 0
     skyProgram = 0
@@ -211,7 +271,7 @@ class GhostCityRenderer(
     // swaps immediately well inside Android's 1000ms SurfaceSyncGroup window.
     ensureFastShaders()
 
-    batchedStaticWorldMesh = StaticWorldBatchBuilder.build(world)
+    staticChunks = StaticWorldBatchBuilder.buildChunks(world)
     modelChunks = ModelChunkBuilder.build(context, world.modelPlacements)
     carMeshes = CarModelCatalog.specs.mapNotNull { (key, spec) ->
       val body = RgmModelLoader.load(context, spec.bodyModel)?.let { GpuMesh.uploadBatched(it.vertices, it.indices) }
@@ -253,12 +313,15 @@ class GhostCityRenderer(
       fastSkyProgram = ShaderPrograms.compileProgram(ShaderPrograms.SKY_VERTEX_SHADER, ShaderPrograms.SKY_FAST_FRAGMENT_SHADER)
       uFastSkyVp = GLES32.glGetUniformLocation(fastSkyProgram, "uViewProjNoTrans")
       uFastSkySun = GLES32.glGetUniformLocation(fastSkyProgram, "uSunDir")
+      uFastSkyZenith = GLES32.glGetUniformLocation(fastSkyProgram, "uSkyZenith")
+      uFastSkyHorizon = GLES32.glGetUniformLocation(fastSkyProgram, "uSkyHorizon")
+      uFastSkySunColor = GLES32.glGetUniformLocation(fastSkyProgram, "uSunColor")
+      uFastSkyNight = GLES32.glGetUniformLocation(fastSkyProgram, "uNightFactor")
     }
     if (blobProgram == 0) {
       blobProgram = ShaderPrograms.compileProgram(ShaderPrograms.BLOB_VERTEX_SHADER, ShaderPrograms.BLOB_FRAGMENT_SHADER)
-      uBlobModel = GLES32.glGetUniformLocation(blobProgram, "uModel")
       uBlobVp = GLES32.glGetUniformLocation(blobProgram, "uViewProj")
-      uBlobAlpha = GLES32.glGetUniformLocation(blobProgram, "uAlpha")
+      createBlobInstancedMesh()
     }
     if (signProgram == 0) {
       signProgram = ShaderPrograms.compileProgram(ShaderPrograms.SIGN_VERTEX_SHADER, ShaderPrograms.SIGN_FRAGMENT_SHADER)
@@ -283,6 +346,10 @@ class GhostCityRenderer(
       uSkyVp = GLES32.glGetUniformLocation(skyProgram, "uViewProjNoTrans")
       uSkySun = GLES32.glGetUniformLocation(skyProgram, "uSunDir")
       uSkyTime = GLES32.glGetUniformLocation(skyProgram, "uTime")
+      uSkyZenith = GLES32.glGetUniformLocation(skyProgram, "uSkyZenith")
+      uSkyHorizon = GLES32.glGetUniformLocation(skyProgram, "uSkyHorizon")
+      uSkySunColor = GLES32.glGetUniformLocation(skyProgram, "uSunColor")
+      uSkyNight = GLES32.glGetUniformLocation(skyProgram, "uNightFactor")
       return false
     }
     if (shadowProgram == 0) {
@@ -302,6 +369,10 @@ class GhostCityRenderer(
       uPostVol = GLES32.glGetUniformLocation(postProgram, "uUseVolumetric")
       uPostSunPos = GLES32.glGetUniformLocation(postProgram, "uSunScreenPos")
       uPostSunVis = GLES32.glGetUniformLocation(postProgram, "uSunVisible")
+      uPostSunColor = GLES32.glGetUniformLocation(postProgram, "uSunColor")
+      uPostFar = GLES32.glGetUniformLocation(postProgram, "uFarPlane")
+      uPostExposure = GLES32.glGetUniformLocation(postProgram, "uExposure")
+      uPostMotionBlur = GLES32.glGetUniformLocation(postProgram, "uMotionBlurUv")
       return false
     }
     return true
@@ -318,23 +389,57 @@ class GhostCityRenderer(
     val rawDt = (now - lastFrameNanos) / 1_000_000_000f
     lastFrameNanos = now
     val dt = rawDt.coerceIn(0.001f, 0.05f)
+    DrawStats.reset()
+    modelChunksDrawn = 0
+    staticChunksDrawn = 0
 
     val frame = simulation.step(dt)
     val requestedPreset = frame.graphicsPreset
+    environment = EnvironmentCycle.stateAt(frame.elapsedTime)
+
+    // 2.8: governador adaptativo. Manual = preset fixo sem DRS; Automático =
+    // teto no preset escolhido, efetivo sobe/desce pelo frame time real.
+    if (!governorInitialized) {
+      governorInitialized = true
+      if (frame.graphicsAuto) {
+        governor.reset(requestedPreset, GraphicsPreset.initialAutoPreset(requestedPreset))
+      } else {
+        governor.forceManual(requestedPreset)
+      }
+      lastRequestedPreset = requestedPreset
+      lastAutoQuality = frame.graphicsAuto
+    } else if (requestedPreset != lastRequestedPreset || frame.graphicsAuto != lastAutoQuality) {
+      if (frame.graphicsAuto) {
+        // Religou o automático: mantém o efetivo atual, teto vira o escolhido.
+        val keep = governor.effectivePreset
+        governor.reset(requestedPreset, keep)
+      } else {
+        governor.forceManual(requestedPreset)
+      }
+      lastRequestedPreset = requestedPreset
+      lastAutoQuality = frame.graphicsAuto
+    }
+    if (frame.graphicsAuto && renderedFrameCount > 60) {
+      governor.onFrame(rawDt * 1000f, dt)
+    }
+    val governedPreset = governor.effectivePreset
+    val resolutionFactor = if (frame.graphicsAuto) governor.resolutionFactor else 1f
 
     // During the initial window launch sync (~first 30 frames), render with lightweight
     // fast shaders directly to FBO 0 so WindowManager & ViewRootImpl never contend with
     // heavy shader compilation or offscreen FBO allocation.
     val preset = if (renderedFrameCount < 30) {
       GraphicsPreset.LEVE
-    } else if (!requestedPreset.useFastShader) {
+    } else if (!governedPreset.useFastShader) {
       val ready = stepIncrementalHighQualityShaders()
-      if (ready) requestedPreset else GraphicsPreset.LEVE
+      if (ready) governedPreset else GraphicsPreset.LEVE
     } else {
-      requestedPreset
+      governedPreset
     }
+    currentPreset = preset
     renderedFrameCount++
 
+    frameStats.add(rawDt * 1000f)
     fpsAccumTime += dt
     fpsFrames++
     if (fpsAccumTime >= 0.5f) {
@@ -344,13 +449,17 @@ class GhostCityRenderer(
       fpsFrames = 0
     }
 
-    if (preset.useDynamicShadows && currentShadowSize != preset.shadowMapSize) {
+    // Sombra dinâmica só com sol útil: à noite/com sol baixo ela desliga e
+    // as blob shadows instanciadas assumem (economia real, sem perder chão).
+    dynamicShadowActive = preset.useDynamicShadows && environment.shadowStrength > 0.25f
+    if (dynamicShadowActive && currentShadowSize != preset.shadowMapSize) {
       rebuildShadowFbo(preset.shadowMapSize)
     }
 
-    val targetSceneW = (surfaceWidth * preset.surfaceScale).toInt().coerceAtLeast(320)
-    val targetSceneH = (surfaceHeight * preset.surfaceScale).toInt().coerceAtLeast(180)
-    val useScaledFbo = renderedFrameCount > 30 && (preset.surfaceScale < 0.99f || preset.useOffscreenPostProcess)
+    val renderScale = preset.surfaceScale * resolutionFactor
+    val targetSceneW = (surfaceWidth * renderScale).toInt().coerceAtLeast(320)
+    val targetSceneH = (surfaceHeight * renderScale).toInt().coerceAtLeast(180)
+    val useScaledFbo = renderedFrameCount > 30 && (renderScale < 0.99f || preset.useOffscreenPostProcess)
     if (useScaledFbo && (sceneWidth != targetSceneW || sceneHeight != targetSceneH)) {
       rebuildSceneFbo(targetSceneW, targetSceneH)
     }
@@ -359,19 +468,22 @@ class GhostCityRenderer(
     Mat4.perspective(58f, aspect, 0.25f, preset.viewDistance, projMatrix)
     Mat4.lookAt(frame.cameraPos, frame.cameraTarget, Vec3.UP, viewMatrix)
     Mat4.multiply(viewProjMatrix, projMatrix, viewMatrix)
+    cameraFrustum.setFromViewProjection(viewProjMatrix)
 
     viewMatrix.copyInto(viewNoTrans)
     viewNoTrans[12] = 0f; viewNoTrans[13] = 0f; viewNoTrans[14] = 0f
     Mat4.multiply(viewProjNoTrans, projMatrix, viewNoTrans)
 
     updateProjectedNametags(frame, preset.viewDistance)
+    updateMotionBlur(frame, preset)
 
-    if (preset.useDynamicShadows) {
+    if (dynamicShadowActive) {
       val focus = frame.cameraTarget
       val sunPos = Vec3(focus.x + sunDir.x * 55f, focus.y + sunDir.y * 55f, focus.z + sunDir.z * 55f)
       Mat4.lookAt(sunPos, focus, Vec3.UP, lightViewMatrix)
       Mat4.ortho(-36f, 36f, -36f, 36f, 5f, 120f, lightProjMatrix)
       Mat4.multiply(lightSpaceMatrix, lightProjMatrix, lightViewMatrix)
+      lightFrustum.setFromViewProjection(lightSpaceMatrix)
       if (shadowFbo != 0) {
         renderShadowPass(frame)
       }
@@ -391,7 +503,7 @@ class GhostCityRenderer(
     renderSkyPass(frame.elapsedTime, preset)
     renderWorldPass(frame, preset)
 
-    if (preset.useBlobShadows) {
+    if (preset.useBlobShadows || !dynamicShadowActive) {
       renderBlobShadows(frame)
     }
 
@@ -410,6 +522,74 @@ class GhostCityRenderer(
         GLES32.glBindFramebuffer(GLES32.GL_FRAMEBUFFER, 0)
       }
     }
+
+    // Diagnóstico ~2x/s, nunca push de HUD por frame.
+    diagnosticsAccumSec += dt
+    if (diagnosticsAccumSec >= 0.5f) {
+      diagnosticsAccumSec = 0f
+      val runtime = Runtime.getRuntime()
+      simulation.updateGraphicsDiagnostics(
+        GraphicsDiagnostics(
+          fps = frameStats.fps(),
+          frameMsAvg = frameStats.averageMs(),
+          frameMsP95 = frameStats.p95Ms(),
+          drawCalls = DrawStats.drawCalls,
+          triangles = DrawStats.triangles,
+          modelChunksDrawn = modelChunksDrawn,
+          modelChunksTotal = modelChunks.size,
+          staticChunksDrawn = staticChunksDrawn,
+          staticChunksTotal = staticChunks.size,
+          effectivePreset = preset,
+          autoQuality = frame.graphicsAuto,
+          resolutionScale = if (useScaledFbo && sceneFbo != 0) {
+            sceneWidth.toFloat() / surfaceWidth.toFloat()
+          } else {
+            1f
+          },
+          javaHeapMb = ((runtime.totalMemory() - runtime.freeMemory()) / (1024L * 1024L)).toInt(),
+          nativeHeapMb = (Debug.getNativeHeapAllocatedSize() / (1024L * 1024L)).toInt(),
+          timeOfDayHours = environment.hour,
+        ),
+      )
+    }
+  }
+
+  /**
+   * Motion blur de câmera (2.8): projeta a direção anterior da câmera na
+   * tela atual e usa o deslocamento como vetor de borrão no post. Só
+   * ALTO/ULTRA, só se o jogador ligou, intensidade do modal. HUD é Compose
+   * e nunca passa por este passe.
+   */
+  private fun updateMotionBlur(frame: GameSimulation.RenderFrame, preset: GraphicsPreset) {
+    val forward = (frame.cameraTarget - frame.cameraPos).normalized()
+    val prev = prevCameraForward
+    prevCameraForward = forward
+    motionBlurUvX = 0f
+    motionBlurUvY = 0f
+    if (prev == null || !frame.motionBlurEnabled || !preset.motionBlurAllowed) return
+    if (!preset.useOffscreenPostProcess) return
+    // Ponto longe na direção anterior, projetado com a matriz atual.
+    val px = frame.cameraPos.x + prev.x * 60f
+    val py = frame.cameraPos.y + prev.y * 60f
+    val pz = frame.cameraPos.z + prev.z * 60f
+    val clipX = viewProjMatrix[0] * px + viewProjMatrix[4] * py + viewProjMatrix[8] * pz + viewProjMatrix[12]
+    val clipY = viewProjMatrix[1] * px + viewProjMatrix[5] * py + viewProjMatrix[9] * pz + viewProjMatrix[13]
+    val clipW = viewProjMatrix[3] * px + viewProjMatrix[7] * py + viewProjMatrix[11] * pz + viewProjMatrix[15]
+    if (clipW <= 0.1f) return
+    val strength = frame.motionBlurIntensity.coerceIn(0f, 1f) * 0.55f
+    var uvX = (clipX / clipW) * 0.5f * strength
+    var uvY = (clipY / clipW) * 0.5f * strength
+    val len = sqrt(uvX * uvX + uvY * uvY)
+    val maxLen = 0.035f
+    if (len > maxLen) {
+      uvX *= maxLen / len
+      uvY *= maxLen / len
+    }
+    // Abaixo do limiar visual, zero: parado não borra nada.
+    if (len > 0.0012f) {
+      motionBlurUvX = uvX
+      motionBlurUvY = uvY
+    }
   }
 
   private fun renderShadowPass(frame: GameSimulation.RenderFrame) {
@@ -420,25 +600,41 @@ class GhostCityRenderer(
 
     GLES32.glUseProgram(shadowProgram)
     GLES32.glUniformMatrix4fv(uShadowLightMat, 1, false, lightSpaceMatrix, 0)
-
     GLES32.glUniformMatrix4fv(uShadowModel, 1, false, identityMatrix, 0)
-    batchedStaticWorldMesh.draw()
-    // Sombras dos modelos .rgm apenas do chunk perto do jogador
+
+    // O ortho da sombra tem 72m de largura: caster além de ~52m do foco
+    // (diagonal do ortho) nunca aparece no mapa. Antes eram 130m.
+    val focusX = frame.cameraTarget.x
+    val focusZ = frame.cameraTarget.z
+    fun casterVisible(cx: Float, cy: Float, cz: Float, radius: Float): Boolean {
+      val dx = cx - focusX
+      val dz = cz - focusZ
+      val reach = 52f + radius
+      if (dx * dx + dz * dz > reach * reach) return false
+      return lightFrustum.intersectsSphere(cx, cy, cz, radius)
+    }
+
+    for (chunk in staticChunks) {
+      if (!chunk.castsShadow) continue
+      if (casterVisible(chunk.centerX, chunk.centerY, chunk.centerZ, chunk.radius)) {
+        chunk.mesh.draw()
+      }
+    }
     for (chunk in modelChunks) {
-      val dx = chunk.centerX - frame.player.position.x
-      val dz = chunk.centerZ - frame.player.position.z
-      val reach = chunk.radius + 130f
-      if (dx * dx + dz * dz < reach * reach) {
+      if (casterVisible(chunk.centerX, chunk.centerY, chunk.centerZ, chunk.radius)) {
         chunk.mesh.draw()
       }
     }
 
     for (v in frame.vehicles) {
+      if (!casterVisible(v.position.x, v.position.y + 0.85f, v.position.z, 3.4f)) continue
       Mat4.trs(v.position.x, 0.85f, v.position.z, 0f, v.yawDeg, 0f, 2.1f, 1.3f, 4.3f, modelMatrix)
       GLES32.glUniformMatrix4fv(uShadowModel, 1, false, modelMatrix, 0)
       cubeMesh.draw()
     }
-    if (frame.player.vehicleId == null) {
+    if (frame.player.vehicleId == null &&
+      casterVisible(frame.player.position.x, frame.player.position.y + 0.9f, frame.player.position.z, 1.4f)
+    ) {
       Mat4.trs(frame.player.position.x, frame.player.position.y + 0.9f, frame.player.position.z, 0f, frame.player.yawDeg, 0f, 0.65f, 1.7f, 0.55f, modelMatrix)
       GLES32.glUniformMatrix4fv(uShadowModel, 1, false, modelMatrix, 0)
       cubeMesh.draw()
@@ -446,6 +642,7 @@ class GhostCityRenderer(
     skinnedThisFrame = 0
     for (npc in frame.npcs) {
       if (npc.vehicleId != null) continue // sentada: sombra e a do carro
+      if (!casterVisible(npc.position.x, npc.position.y + 0.9f, npc.position.z, 1.4f)) continue
       Mat4.trs(npc.position.x, npc.position.y + 0.9f, npc.position.z, 0f, npc.yawDeg, 0f, 0.6f, 1.7f, 0.5f, modelMatrix)
       GLES32.glUniformMatrix4fv(uShadowModel, 1, false, modelMatrix, 0)
       cubeMesh.draw()
@@ -453,7 +650,9 @@ class GhostCityRenderer(
     for (rp in frame.remotePlayers) {
       if (rp.isInVehicle && rp.vehicleId != null) {
         continue // carro real ja projetou sombra; ocupante sentado dentro
-      } else if (rp.isInVehicle) {
+      }
+      if (!casterVisible(rp.position.x, rp.position.y + 0.9f, rp.position.z, 3.4f)) continue
+      if (rp.isInVehicle) {
         Mat4.trs(rp.position.x, 0.85f, rp.position.z, 0f, rp.yawDeg, 0f, 2.1f, 1.3f, 4.3f, modelMatrix)
       } else {
         Mat4.trs(rp.position.x, rp.position.y + 0.9f, rp.position.z, 0f, rp.yawDeg, 0f, 0.65f, 1.7f, 0.55f, modelMatrix)
@@ -476,6 +675,16 @@ class GhostCityRenderer(
         GLES32.glUseProgram(fastSkyProgram)
         GLES32.glUniformMatrix4fv(uFastSkyVp, 1, false, viewProjNoTrans, 0)
         GLES32.glUniform3f(uFastSkySun, sunDir.x, sunDir.y, sunDir.z)
+        if (uFastSkyZenith >= 0) {
+          GLES32.glUniform3f(uFastSkyZenith, environment.skyZenith[0], environment.skyZenith[1], environment.skyZenith[2])
+        }
+        if (uFastSkyHorizon >= 0) {
+          GLES32.glUniform3f(uFastSkyHorizon, environment.skyHorizon[0], environment.skyHorizon[1], environment.skyHorizon[2])
+        }
+        if (uFastSkySunColor >= 0) {
+          GLES32.glUniform3f(uFastSkySunColor, environment.sunColor[0], environment.sunColor[1], environment.sunColor[2])
+        }
+        if (uFastSkyNight >= 0) GLES32.glUniform1f(uFastSkyNight, environment.nightFactor)
         drawn = true
       }
     } else if (skyProgram != 0) {
@@ -483,6 +692,16 @@ class GhostCityRenderer(
       GLES32.glUniformMatrix4fv(uSkyVp, 1, false, viewProjNoTrans, 0)
       GLES32.glUniform3f(uSkySun, sunDir.x, sunDir.y, sunDir.z)
       GLES32.glUniform1f(uSkyTime, elapsedTime)
+      if (uSkyZenith >= 0) {
+        GLES32.glUniform3f(uSkyZenith, environment.skyZenith[0], environment.skyZenith[1], environment.skyZenith[2])
+      }
+      if (uSkyHorizon >= 0) {
+        GLES32.glUniform3f(uSkyHorizon, environment.skyHorizon[0], environment.skyHorizon[1], environment.skyHorizon[2])
+      }
+      if (uSkySunColor >= 0) {
+        GLES32.glUniform3f(uSkySunColor, environment.sunColor[0], environment.sunColor[1], environment.sunColor[2])
+      }
+      if (uSkyNight >= 0) GLES32.glUniform1f(uSkyNight, environment.nightFactor)
       drawn = true
     }
 
@@ -511,14 +730,33 @@ class GhostCityRenderer(
     GLES32.glUniform3f(u.uFogColor, fogColor[0], fogColor[1], fogColor[2])
     GLES32.glUniform1f(u.uFogStart, preset.fogStart)
     GLES32.glUniform1f(u.uFogEnd, preset.fogEnd)
+    // Ambiente dinâmico do ciclo dia/noite (guarda em toda location)
+    if (u.uSunColor >= 0) {
+      GLES32.glUniform3f(u.uSunColor, environment.sunColor[0], environment.sunColor[1], environment.sunColor[2])
+    }
+    if (u.uAmbientSky >= 0) {
+      GLES32.glUniform3f(u.uAmbientSky, environment.ambientSky[0], environment.ambientSky[1], environment.ambientSky[2])
+    }
+    if (u.uAmbientGround >= 0) {
+      GLES32.glUniform3f(u.uAmbientGround, environment.ambientGround[0], environment.ambientGround[1], environment.ambientGround[2])
+    }
+    if (u.uSkyZenith >= 0) {
+      GLES32.glUniform3f(u.uSkyZenith, environment.skyZenith[0], environment.skyZenith[1], environment.skyZenith[2])
+    }
+    if (u.uSkyHorizon >= 0) {
+      GLES32.glUniform3f(u.uSkyHorizon, environment.skyHorizon[0], environment.skyHorizon[1], environment.skyHorizon[2])
+    }
+    if (u.uNightFactor >= 0) GLES32.glUniform1f(u.uNightFactor, environment.nightFactor)
+    if (u.uShadowStrength >= 0) GLES32.glUniform1f(u.uShadowStrength, environment.shadowStrength)
+    if (u.uExposure >= 0) GLES32.glUniform1f(u.uExposure, environment.exposure)
 
     if (!preset.useFastShader) {
       GLES32.glUniformMatrix4fv(u.uLightSpaceMatrix, 1, false, lightSpaceMatrix, 0)
       GLES32.glUniform1f(u.uTime, frame.elapsedTime)
-      GLES32.glUniform1i(u.uUseDynamicShadows, if (preset.useDynamicShadows) 1 else 0)
+      GLES32.glUniform1i(u.uUseDynamicShadows, if (dynamicShadowActive) 1 else 0)
       GLES32.glUniform1i(u.uUseReflections, if (preset.useReflections) 1 else 0)
       GLES32.glUniform1i(u.uEnhancedAmbient, if (preset != GraphicsPreset.LEVE) 1 else 0)
-      if (preset.useDynamicShadows && shadowDepthTex != 0) {
+      if (dynamicShadowActive && shadowDepthTex != 0) {
         GLES32.glActiveTexture(GLES32.GL_TEXTURE0)
         GLES32.glBindTexture(GLES32.GL_TEXTURE_2D, shadowDepthTex)
         GLES32.glUniform1i(u.uShadowMap, 0)
@@ -531,13 +769,23 @@ class GhostCityRenderer(
       GLES32.glUniform1i(activeUUseVertColor, 0)
       drawPart(glb.mesh, 0f, 0f, 0f, 0f, 0f, 0f, 1f, 1f, 1f, glb.baseColor[0], glb.baseColor[1], glb.baseColor[2], MaterialKind.MATTE_PLASTER, 0f)
     } else {
+      // Mundo estático em chunks espaciais: só os visíveis (frustum +
+      // distância/neblina). O chunk do chão tem raio gigante e sempre entra.
       GLES32.glUniform1i(activeUUseVertColor, 1)
       GLES32.glUniformMatrix4fv(activeUModel, 1, false, identityMatrix, 0)
-      batchedStaticWorldMesh.draw()
+      for (chunk in staticChunks) {
+        val dx = chunk.centerX - frame.cameraPos.x
+        val dz = chunk.centerZ - frame.cameraPos.z
+        val reach = preset.fogEnd + chunk.radius
+        if (dx * dx + dz * dz > reach * reach) continue
+        if (!cameraFrustum.intersectsSphere(chunk.centerX, chunk.centerY, chunk.centerZ, chunk.radius)) continue
+        chunk.mesh.draw()
+        staticChunksDrawn++
+      }
       GLES32.glUniform1i(activeUUseVertColor, 0)
     }
 
-    // Cidades novas (modelos .rgm) com culling por distancia/neblina
+    // Cidades novas (modelos .rgm) com frustum + distancia/neblina
     if (modelChunks.isNotEmpty()) {
       GLES32.glUniform1i(activeUUseVertColor, 1)
       GLES32.glUniformMatrix4fv(activeUModel, 1, false, identityMatrix, 0)
@@ -545,9 +793,10 @@ class GhostCityRenderer(
         val dx = chunk.centerX - frame.cameraPos.x
         val dz = chunk.centerZ - frame.cameraPos.z
         val reach = preset.fogEnd + chunk.radius
-        if (dx * dx + dz * dz < reach * reach) {
-          chunk.mesh.draw()
-        }
+        if (dx * dx + dz * dz > reach * reach) continue
+        if (!cameraFrustum.intersectsSphere(chunk.centerX, chunk.centerY, chunk.centerZ, chunk.radius)) continue
+        chunk.mesh.draw()
+        modelChunksDrawn++
       }
       GLES32.glUniform1i(activeUUseVertColor, 0)
     }
@@ -568,12 +817,20 @@ class GhostCityRenderer(
     renderElevator(frame)
 
     val maxDistSq = preset.viewDistance * preset.viewDistance
+    val npcSimplifiedDistSq = preset.npcSimplifiedDistance * preset.npcSimplifiedDistance
     for (v in frame.vehicles) {
       val dx = v.position.x - frame.cameraPos.x
       val dz = v.position.z - frame.cameraPos.z
-      if (dx * dx + dz * dz <= maxDistSq) {
-        renderVehicle(v, preset.useFastShader)
+      val distSq = dx * dx + dz * dz
+      if (distSq > maxDistSq) continue
+      // Carro do jogador nunca é cortado; os outros passam pelo frustum.
+      if (!v.isOccupiedByPlayer &&
+        !cameraFrustum.intersectsSphere(v.position.x, v.position.y + 1f, v.position.z, 4.5f)
+      ) {
+        continue
       }
+      val detail = distSq <= preset.vehicleDetailDistance * preset.vehicleDetailDistance
+      renderVehicle(v, preset.useFastShader, detail)
     }
 
     for (npc in frame.npcs) {
@@ -581,7 +838,8 @@ class GhostCityRenderer(
       val dz = npc.position.z - frame.cameraPos.z
       val distSq = dx * dx + dz * dz
       if (distSq > maxDistSq) continue
-      val simplified = preset.useFastShader && distSq > 484f
+      if (!cameraFrustum.intersectsSphere(npc.position.x, npc.position.y + 0.9f, npc.position.z, 2.2f)) continue
+      val simplified = distSq > npcSimplifiedDistSq
       renderNpc(npc, simplified)
     }
 
@@ -590,7 +848,8 @@ class GhostCityRenderer(
       val dz = rp.position.z - frame.cameraPos.z
       val distSq = dx * dx + dz * dz
       if (distSq > maxDistSq) continue
-      val simplified = preset.useFastShader && distSq > 484f
+      if (!cameraFrustum.intersectsSphere(rp.position.x, rp.position.y + 0.9f, rp.position.z, 4.5f)) continue
+      val simplified = distSq > npcSimplifiedDistSq
       renderRemotePlayer(rp, preset.useFastShader, simplified, frame.vehicles)
     }
 
@@ -629,6 +888,8 @@ class GhostCityRenderer(
       if (dx * dx + dz * dz > 260f * 260f) continue
       val w = zone.maxX - zone.minX
       val d = zone.maxZ - zone.minZ
+      val zoneRadius = sqrt(w * w + d * d) * 0.5f
+      if (!cameraFrustum.intersectsSphere(cx, zone.surfaceY, cz, zoneRadius)) continue
       val shimmer = 0.05f * sin(t * 2.6f + cx * 0.05f)
       drawPart(cubeMesh, cx, zone.surfaceY, cz, 0f, 0f, 0f, w, 0.05f, d,
         0.14f, 0.55f + shimmer, 0.78f + shimmer, MaterialKind.GLASS_STOREFRONT, 0.18f)
@@ -975,7 +1236,12 @@ class GhostCityRenderer(
     mesh.draw()
   }
 
-  private fun renderVehicle(v: VehicleState, fastMode: Boolean) {
+  /**
+   * [detail] = LOD de perto (2.8): longe, só carroceria + rodas; faróis,
+   * halos, frisos e enfeites pequenos somem sem remover o veículo.
+   * Chama de nitro e fumaça de dano continuam (são leitura de gameplay).
+   */
+  private fun renderVehicle(v: VehicleState, fastMode: Boolean, detail: Boolean = true) {
     val carKey = when (v.kind) {
       VehicleKind.CITY_SEDAN -> "sedan"
       VehicleKind.TAXI_SEDAN -> "taxi"
@@ -1013,7 +1279,7 @@ class GhostCityRenderer(
           v.wheelSpinDeg, v.yawDeg + steer, 0f, 1f, 1f, 1f, 1f, 1f, 1f, MaterialKind.MATTE_PLASTER, 0f)
       }
       GLES32.glUniform1i(activeUUseVertColor, 0)
-      if (!fastMode) {
+      if (!fastMode && detail) {
         fun lightPart(lx: Float, ly: Float, lz: Float, sx: Float, sy: Float, r: Float, g: Float, b: Float, emissive: Float) {
           drawPart(cubeMesh, v.position.x + lx * cosW + lz * sinW, v.position.y + ly,
             v.position.z - lx * sinW + lz * cosW, 0f, v.yawDeg, 0f, sx, sy, 0.07f,
@@ -1148,6 +1414,7 @@ class GhostCityRenderer(
       )
     }
     val darkTrim = floatArrayOf(0.10f, 0.11f, 0.14f)
+    if (detail) {
     carPart(0f, 0.78f, 1.72f, 1.80f, 0.20f, 0.85f, v.colorRgb[0] * 0.92f, v.colorRgb[1] * 0.92f, v.colorRgb[2] * 0.92f, MaterialKind.CAR_METALLIC) // capo
     carPart(0f, 0.38f, 2.12f, 1.94f, 0.30f, 0.16f, darkTrim[0], darkTrim[1], darkTrim[2], MaterialKind.MATTE_PLASTER) // para-choque dianteiro
     carPart(0f, 0.38f, -2.12f, 1.94f, 0.30f, 0.16f, darkTrim[0], darkTrim[1], darkTrim[2], MaterialKind.MATTE_PLASTER) // traseiro
@@ -1171,8 +1438,9 @@ class GhostCityRenderer(
     if (v.kind == com.example.game.model.VehicleKind.TAXI_SEDAN) {
       carPart(0f, 1.48f, -0.15f, 0.62f, 0.20f, 0.30f, 1.0f, 0.85f, 0.25f, MaterialKind.EMISSIVE_NEON, 0.65f) // luminoso taxi
     }
+    }
 
-    if (!fastMode) {
+    if (!fastMode && detail) {
       val hOffZ = 2.08f
       drawPart(cubeMesh, px - 0.62f * cosY + hOffZ * sinY, py + 0.58f, pz + 0.62f * sinY + hOffZ * cosY, 0f, v.yawDeg, 0f, 0.36f, 0.18f, 0.08f, 1.0f, 0.96f, 0.78f, MaterialKind.EMISSIVE_NEON, 0.85f)
       drawPart(cubeMesh, px + 0.62f * cosY + hOffZ * sinY, py + 0.58f, pz - 0.62f * sinY + hOffZ * cosY, 0f, v.yawDeg, 0f, 0.36f, 0.18f, 0.08f, 1.0f, 0.96f, 0.78f, MaterialKind.EMISSIVE_NEON, 0.85f)
@@ -1187,7 +1455,7 @@ class GhostCityRenderer(
       val wz = pz - lx * sinY + lz * cosY
       val steer = if (idx < 2) v.steerAngleDeg else 0f
       drawPart(cylinderMesh, wx, py + 0.34f, wz, v.wheelSpinDeg, v.yawDeg + steer, 90f, 0.64f, 0.26f, 0.64f, 0.12f, 0.13f, 0.15f, MaterialKind.MATTE_PLASTER, 0f)
-      if (!fastMode) {
+      if (!fastMode && detail) {
         drawPart(cylinderMesh, wx, py + 0.34f, wz, v.wheelSpinDeg, v.yawDeg + steer, 90f, 0.36f, 0.28f, 0.36f, 0.78f, 0.80f, 0.84f, MaterialKind.CAR_METALLIC, 0f)
       }
     }
@@ -1341,7 +1609,7 @@ class GhostCityRenderer(
     seatedDriver: Boolean? = null,
   ): Boolean {
     val character = charBodies[body] ?: return false
-    if (!always && skinnedThisFrame >= 12) return false
+    if (!always && skinnedThisFrame >= currentPreset.maxSkinnedCharacters) return false
     var slot = charSlots[id]
     if (slot == null || slot.body != body) {
       slot?.mesh?.dispose()
@@ -2210,55 +2478,137 @@ class GhostCityRenderer(
     }
   }
 
+  /**
+   * Blob shadows com GPU instancing (2.8): coleta todas (frustum culling
+   * antes), sobe p/ um buffer dinâmico reutilizado e desenha em 1 draw call.
+   * Alpha acompanha o ciclo: forte de dia, só contato à noite.
+   */
   private fun renderBlobShadows(frame: GameSimulation.RenderFrame) {
-    if (blobProgram == 0) return
-    GLES32.glEnable(GLES32.GL_BLEND)
-    GLES32.glBlendFunc(GLES32.GL_SRC_ALPHA, GLES32.GL_ONE_MINUS_SRC_ALPHA)
-    GLES32.glDepthMask(false)
+    if (blobProgram == 0 || blobVao == 0) return
+    var count = 0
+    val alphaScale = environment.blobAlphaScale
 
-    GLES32.glUseProgram(blobProgram)
-    GLES32.glUniformMatrix4fv(uBlobVp, 1, false, viewProjMatrix, 0)
+    fun addBlob(
+      cx: Float, cy: Float, cz: Float,
+      yawDeg: Float, scaleX: Float, scaleZ: Float, alpha: Float,
+    ) {
+      if (count >= MAX_BLOB_INSTANCES) return
+      val radius = maxOf(scaleX, scaleZ) * 0.75f
+      if (!cameraFrustum.intersectsSphere(cx, cy, cz, radius)) return
+      val rad = yawDeg * (PI.toFloat() / 180f)
+      val o = count * 8
+      blobInstanceData[o] = cx
+      blobInstanceData[o + 1] = cy
+      blobInstanceData[o + 2] = cz
+      blobInstanceData[o + 3] = alpha * alphaScale
+      blobInstanceData[o + 4] = cos(rad)
+      blobInstanceData[o + 5] = sin(rad)
+      blobInstanceData[o + 6] = scaleX
+      blobInstanceData[o + 7] = scaleZ
+      count++
+    }
 
     if (frame.player.vehicleId == null) {
       val shadowScale = (1.1f - frame.player.position.y * 0.15f).coerceIn(0.45f, 1.25f)
-      Mat4.trs(frame.player.position.x, 0.17f, frame.player.position.z, 0f, 0f, 0f, shadowScale, 1f, shadowScale, modelMatrix)
-      GLES32.glUniformMatrix4fv(uBlobModel, 1, false, modelMatrix, 0)
-      GLES32.glUniform1f(uBlobAlpha, 0.38f)
-      quadXzMesh.draw()
+      addBlob(frame.player.position.x, 0.17f, frame.player.position.z, 0f, shadowScale, shadowScale, 0.38f)
     }
-
     for (npc in frame.npcs) {
       if (npc.vehicleId != null) continue
-      Mat4.trs(npc.position.x, 0.17f, npc.position.z, 0f, 0f, 0f, 0.95f, 1f, 0.95f, modelMatrix)
-      GLES32.glUniformMatrix4fv(uBlobModel, 1, false, modelMatrix, 0)
-      GLES32.glUniform1f(uBlobAlpha, 0.30f)
-      quadXzMesh.draw()
+      addBlob(npc.position.x, 0.17f, npc.position.z, 0f, 0.95f, 0.95f, 0.30f)
     }
-
     for (v in frame.vehicles) {
-      Mat4.trs(v.position.x, 0.05f, v.position.z, 0f, v.yawDeg, 0f, 2.5f, 1f, 4.7f, modelMatrix)
-      GLES32.glUniformMatrix4fv(uBlobModel, 1, false, modelMatrix, 0)
-      GLES32.glUniform1f(uBlobAlpha, 0.42f)
-      quadXzMesh.draw()
+      addBlob(v.position.x, 0.05f, v.position.z, v.yawDeg, 2.5f, 4.7f, 0.42f)
     }
-
     for (rp in frame.remotePlayers) {
       if (rp.isInVehicle && rp.vehicleId != null) {
         continue // blob do carro real ja desenhado
       } else if (rp.isInVehicle) {
-        Mat4.trs(rp.position.x, 0.05f, rp.position.z, 0f, rp.yawDeg, 0f, 2.5f, 1f, 4.7f, modelMatrix)
-        GLES32.glUniformMatrix4fv(uBlobModel, 1, false, modelMatrix, 0)
-        GLES32.glUniform1f(uBlobAlpha, 0.40f)
+        addBlob(rp.position.x, 0.05f, rp.position.z, rp.yawDeg, 2.5f, 4.7f, 0.40f)
       } else {
-        Mat4.trs(rp.position.x, 0.17f, rp.position.z, 0f, 0f, 0f, 1.0f, 1f, 1.0f, modelMatrix)
-        GLES32.glUniformMatrix4fv(uBlobModel, 1, false, modelMatrix, 0)
-        GLES32.glUniform1f(uBlobAlpha, 0.34f)
+        addBlob(rp.position.x, 0.17f, rp.position.z, 0f, 1.0f, 1.0f, 0.34f)
       }
-      quadXzMesh.draw()
     }
+    if (count == 0) return
+
+    GLES32.glEnable(GLES32.GL_BLEND)
+    GLES32.glBlendFunc(GLES32.GL_SRC_ALPHA, GLES32.GL_ONE_MINUS_SRC_ALPHA)
+    GLES32.glDepthMask(false)
+    GLES32.glUseProgram(blobProgram)
+    if (uBlobVp >= 0) GLES32.glUniformMatrix4fv(uBlobVp, 1, false, viewProjMatrix, 0)
+
+    blobInstanceBuffer.clear()
+    blobInstanceBuffer.put(blobInstanceData, 0, count * 8)
+    blobInstanceBuffer.position(0)
+    GLES32.glBindBuffer(GLES32.GL_ARRAY_BUFFER, blobInstanceVbo)
+    // Orfana o buffer p/ não travar esperando o frame anterior
+    GLES32.glBufferData(
+      GLES32.GL_ARRAY_BUFFER, MAX_BLOB_INSTANCES * 8 * 4, null, GLES32.GL_DYNAMIC_DRAW,
+    )
+    GLES32.glBufferSubData(GLES32.GL_ARRAY_BUFFER, 0, count * 8 * 4, blobInstanceBuffer)
+    GLES32.glBindBuffer(GLES32.GL_ARRAY_BUFFER, 0)
+
+    GLES32.glBindVertexArray(blobVao)
+    GLES32.glDrawElementsInstanced(
+      GLES32.GL_TRIANGLES, 6, GLES32.GL_UNSIGNED_INT, 0, count,
+    )
+    GLES32.glBindVertexArray(0)
+    DrawStats.record(6, count)
 
     GLES32.glDepthMask(true)
     GLES32.glDisable(GLES32.GL_BLEND)
+  }
+
+  /** VAO do quad XZ + atributos instanciados das blob shadows. */
+  private fun createBlobInstancedMesh() {
+    val vaos = IntArray(1)
+    val vbos = IntArray(2)
+    val ebos = IntArray(1)
+    GLES32.glGenVertexArrays(1, vaos, 0)
+    GLES32.glGenBuffers(2, vbos, 0)
+    GLES32.glGenBuffers(1, ebos, 0)
+    blobVao = vaos[0]
+    blobQuadVbo = vbos[0]
+    blobInstanceVbo = vbos[1]
+    blobQuadEbo = ebos[0]
+
+    // Quad XZ unitário: pos3 + uv2 (mesma geometria do quadXzMesh antigo)
+    val quadVerts = floatArrayOf(
+      -0.5f, 0f, -0.5f, 0f, 0f,
+       0.5f, 0f, -0.5f, 1f, 0f,
+       0.5f, 0f,  0.5f, 1f, 1f,
+      -0.5f, 0f,  0.5f, 0f, 1f,
+    )
+    val quadIndices = intArrayOf(0, 2, 1, 0, 3, 2)
+    val vBuf = ByteBuffer.allocateDirect(quadVerts.size * 4)
+      .order(ByteOrder.nativeOrder()).asFloatBuffer()
+      .apply { put(quadVerts); position(0) }
+    val iBuf = ByteBuffer.allocateDirect(quadIndices.size * 4)
+      .order(ByteOrder.nativeOrder()).asIntBuffer()
+      .apply { put(quadIndices); position(0) }
+
+    GLES32.glBindVertexArray(blobVao)
+    GLES32.glBindBuffer(GLES32.GL_ARRAY_BUFFER, blobQuadVbo)
+    GLES32.glBufferData(GLES32.GL_ARRAY_BUFFER, quadVerts.size * 4, vBuf, GLES32.GL_STATIC_DRAW)
+    GLES32.glBindBuffer(GLES32.GL_ELEMENT_ARRAY_BUFFER, blobQuadEbo)
+    GLES32.glBufferData(GLES32.GL_ELEMENT_ARRAY_BUFFER, quadIndices.size * 4, iBuf, GLES32.GL_STATIC_DRAW)
+    GLES32.glEnableVertexAttribArray(0)
+    GLES32.glVertexAttribPointer(0, 3, GLES32.GL_FLOAT, false, 5 * 4, 0)
+    GLES32.glEnableVertexAttribArray(2)
+    GLES32.glVertexAttribPointer(2, 2, GLES32.GL_FLOAT, false, 5 * 4, 3 * 4)
+
+    GLES32.glBindBuffer(GLES32.GL_ARRAY_BUFFER, blobInstanceVbo)
+    GLES32.glBufferData(
+      GLES32.GL_ARRAY_BUFFER, MAX_BLOB_INSTANCES * 8 * 4, null, GLES32.GL_DYNAMIC_DRAW,
+    )
+    GLES32.glEnableVertexAttribArray(5)
+    GLES32.glVertexAttribPointer(5, 4, GLES32.GL_FLOAT, false, 8 * 4, 0)
+    GLES32.glVertexAttribDivisor(5, 1)
+    GLES32.glEnableVertexAttribArray(6)
+    GLES32.glVertexAttribPointer(6, 4, GLES32.GL_FLOAT, false, 8 * 4, 4 * 4)
+    GLES32.glVertexAttribDivisor(6, 1)
+
+    GLES32.glBindVertexArray(0)
+    GLES32.glBindBuffer(GLES32.GL_ARRAY_BUFFER, 0)
   }
 
   private fun renderPostProcessPass(preset: GraphicsPreset, cameraPos: Vec3) {
@@ -2294,11 +2644,19 @@ class GhostCityRenderer(
     val sunV = if (clipW > 0.1f) (clipY / clipW) * 0.5f + 0.5f else 0.8f
 
     GLES32.glUniform2f(uPostSunPos, sunU, sunV)
-    GLES32.glUniform1f(uPostSunVis, sunVisible)
+    // Volumétrico só com sol de verdade (à noite a lua não gera shaft)
+    GLES32.glUniform1f(uPostSunVis, sunVisible * (1f - environment.nightFactor))
+    if (uPostSunColor >= 0) {
+      GLES32.glUniform3f(uPostSunColor, environment.sunColor[0], environment.sunColor[1], environment.sunColor[2])
+    }
+    if (uPostFar >= 0) GLES32.glUniform1f(uPostFar, preset.viewDistance)
+    if (uPostExposure >= 0) GLES32.glUniform1f(uPostExposure, environment.exposure)
+    if (uPostMotionBlur >= 0) GLES32.glUniform2f(uPostMotionBlur, motionBlurUvX, motionBlurUvY)
 
     GLES32.glBindVertexArray(screenQuadVao)
     GLES32.glDrawArrays(GLES32.GL_TRIANGLES, 0, 6)
     GLES32.glBindVertexArray(0)
+    DrawStats.record(6)
 
     GLES32.glEnable(GLES32.GL_DEPTH_TEST)
     GLES32.glEnable(GLES32.GL_CULL_FACE)
@@ -2420,5 +2778,9 @@ class GhostCityRenderer(
 
     GLES32.glBindVertexArray(0)
     return vaos[0]
+  }
+
+  companion object {
+    private const val MAX_BLOB_INSTANCES = 256
   }
 }

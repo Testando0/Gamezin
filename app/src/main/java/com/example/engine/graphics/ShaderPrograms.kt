@@ -69,6 +69,12 @@ in float vFogFactor;
 
 uniform vec3 uSunDir;
 uniform vec3 uFogColor;
+uniform vec3 uCameraPos;
+uniform vec3 uSunColor;
+uniform vec3 uAmbientSky;
+uniform vec3 uAmbientGround;
+uniform float uNightFactor;
+uniform float uExposure;
 
 out vec4 fragColor;
 
@@ -90,7 +96,7 @@ void main() {
                 float cellHashF = fract((floor(vWorldPos.x + vWorldPos.z) * 7.0 + floor(vWorldPos.y) * 13.0) * 0.37);
                 vec3 glass = mix(vec3(0.30, 0.44, 0.64), vec3(0.98, 0.72, 0.42), step(0.45, cellHashF));
                 albedo = mix(glass, albedo * 0.55, mullion);
-                emissive = max(emissive, step(0.55, cellHashF) * 0.32);
+                emissive = max(emissive, step(0.55, cellHashF) * (0.32 + uNightFactor * 0.85));
             } else if (frameEdge > 0.0) {
                 albedo *= 0.82;
             }
@@ -122,17 +128,30 @@ void main() {
     }
 
     float hemi = N.y * 0.5 + 0.5;
-    vec3 ambient = mix(vec3(0.34, 0.26, 0.21), vec3(0.48, 0.60, 0.88), hemi) * 0.50 * albedo;
+    // Ambiente dinamico do ciclo dia/noite (2.8)
+    vec3 ambient = mix(uAmbientGround, uAmbientSky, hemi) * albedo;
     // Wrap lighting: volume suave em vez de face chapada (anti-2D)
     float diff = clamp((dot(N, uSunDir) + 0.45) / 1.45, 0.0, 1.0);
     diff *= diff;
+    // Especular barato so p/ carroceria/vidro/neon: brilho de sol/lua sem GGX
+    vec3 specTerm = vec3(0.0);
+    if (vMatKind > 2.5 && vMatKind < 5.5) {
+        vec3 viewDirF = normalize(uCameraPos - vWorldPos);
+        vec3 halfDirF = normalize(uSunDir + viewDirF);
+        float specPowF = (vMatKind > 3.5 && vMatKind < 4.5) ? 42.0 : 26.0;
+        float specF = pow(max(dot(N, halfDirF), 0.0), specPowF);
+        float fresF = 0.25 + 0.75 * pow(1.0 - max(dot(N, viewDirF), 0.0), 3.0);
+        specTerm = uSunColor * specF * fresF * 0.55;
+    }
     // AO falso perto do chao e em faces viradas para baixo
     float ao = mix(0.72, 1.0, clamp(vWorldPos.y / 2.2, 0.0, 1.0)) * mix(0.80, 1.0, hemi);
-    vec3 lit = (ambient + diff * albedo * vec3(1.08, 0.74, 0.48)) * ao + albedo * emissive;
+    float emissiveNight = emissive * (1.0 + uNightFactor * 1.15);
+    vec3 lit = (ambient + diff * albedo * uSunColor + specTerm) * ao + albedo * emissiveNight;
     // Grade quente/saturada estilo Rio Rise
     float luma = dot(lit, vec3(0.299, 0.587, 0.114));
     lit = mix(vec3(luma), lit, 1.16) * vec3(1.04, 0.99, 0.94);
 
+    lit *= uExposure;
     fragColor = vec4(mix(lit, uFogColor, vFogFactor), 1.0);
 }
 """
@@ -141,14 +160,21 @@ void main() {
 precision mediump float;
 in vec3 vDir;
 uniform vec3 uSunDir;
+uniform vec3 uSkyZenith;
+uniform vec3 uSkyHorizon;
+uniform vec3 uSunColor;
+uniform float uNightFactor;
 out vec4 fragColor;
 void main() {
     vec3 dir = normalize(vDir);
     float h = clamp(dir.y, 0.0, 1.0);
-    vec3 sky = mix(vec3(0.98, 0.62, 0.42), vec3(0.20, 0.34, 0.68), sqrt(h));
-    sky = mix(sky, vec3(0.96, 0.48, 0.52), (1.0 - h) * (1.0 - h) * 0.45);
+    vec3 sky = mix(uSkyHorizon, uSkyZenith, sqrt(h));
+    // Faixa rosada do entardecer some conforme a noite fecha
+    sky = mix(sky, vec3(0.96, 0.48, 0.52), (1.0 - h) * (1.0 - h) * 0.45 * (1.0 - uNightFactor));
     float sunDot = max(dot(dir, uSunDir), 0.0);
-    sky += vec3(1.0, 0.62, 0.34) * (sunDot * sunDot * sunDot * 0.55);
+    sky += uSunColor * (sunDot * sunDot * sunDot * 0.45);
+    // Disco da lua a noite
+    sky += vec3(0.85, 0.90, 1.0) * smoothstep(0.9985, 0.9995, sunDot) * uNightFactor * 0.9;
     fragColor = vec4(sky, 1.0);
 }
 """
@@ -223,17 +249,57 @@ uniform int uUseReflections;
 uniform int uEnhancedAmbient;
 uniform sampler2D uShadowMap;
 uniform float uShadowTexelSize;
+uniform vec3 uSunColor;
+uniform vec3 uAmbientSky;
+uniform vec3 uAmbientGround;
+uniform vec3 uSkyZenith;
+uniform vec3 uSkyHorizon;
+uniform float uNightFactor;
+uniform float uShadowStrength;
+uniform float uExposure;
 
 out vec4 fragColor;
 
 vec3 sampleProceduralSky(vec3 dir) {
+    // Alternativa leve ao SSR (2.8): reflexo do ceu procedural do ciclo
+    // dia/noite, sem ray marching em tela nem textura HDRI.
     float h = clamp(dir.y, -0.2, 1.0);
-    vec3 zenith = vec3(0.20, 0.34, 0.68);
-    vec3 horizon = vec3(0.98, 0.62, 0.42);
-    vec3 ground = vec3(0.36, 0.27, 0.22);
-    vec3 sky = h >= 0.0 ? mix(horizon, zenith, pow(h, 0.65)) : mix(horizon, ground, clamp(-h * 3.0, 0.0, 1.0));
+    vec3 ground = uAmbientGround * 1.8;
+    vec3 sky = h >= 0.0 ? mix(uSkyHorizon, uSkyZenith, pow(h, 0.65)) : mix(uSkyHorizon, ground, clamp(-h * 3.0, 0.0, 1.0));
     float sunDisc = pow(max(dot(dir, normalize(uSunDir)), 0.0), 48.0);
-    return sky + vec3(1.0, 0.62, 0.34) * sunDisc * 1.2;
+    return sky + uSunColor * sunDisc * 1.2;
+}
+
+// Perturbacao de normal procedural via derivadas (normal map sem textura):
+// altura analitica por material vira relevo de verdade na iluminacao.
+vec3 perturbNormalBump(vec3 surfNormal, vec3 surfPos, float heightValue, float strength) {
+    vec3 dPosX = dFdx(surfPos);
+    vec3 dPosY = dFdy(surfPos);
+    float dHeightX = dFdx(heightValue) * strength;
+    float dHeightY = dFdy(heightValue) * strength;
+    vec3 r1Vec = cross(dPosY, surfNormal);
+    vec3 r2Vec = cross(surfNormal, dPosX);
+    float detValue = dot(dPosX, r1Vec);
+    if (abs(detValue) < 1e-7) return surfNormal;
+    vec3 gradVec = sign(detValue) * (dHeightX * r1Vec + dHeightY * r2Vec);
+    return normalize(abs(detValue) * surfNormal - gradVec);
+}
+
+float distributionGgx(float ndoth, float roughness) {
+    float a = roughness * roughness;
+    float a2 = a * a;
+    float denom = ndoth * ndoth * (a2 - 1.0) + 1.0;
+    return a2 / max(3.14159265 * denom * denom, 1e-6);
+}
+
+float geometrySchlickGgx(float ndotv, float roughness) {
+    float r = roughness + 1.0;
+    float k = (r * r) / 8.0;
+    return ndotv / max(ndotv * (1.0 - k) + k, 1e-6);
+}
+
+vec3 fresnelSchlick(float cosTheta, vec3 f0) {
+    return f0 + (1.0 - f0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
 }
 
 float calcShadow(vec4 lightSpacePos, vec3 normal) {
@@ -264,13 +330,18 @@ void main() {
     int matKind = int(vMatKind + 0.5);
     vec3 albedo = vColor;
     float roughness = 0.72;
+    float metalness = 0.0;
     float emissiveBoost = vEmissive;
+    float bumpHeight = 0.0;
+    float bumpStrength = 0.0;
 
     if (matKind == 1) {
         float grain = fract(sin(dot(floor(vWorldPos.xz * 6.0), vec2(12.9898, 78.233))) * 43758.5453);
         float patchF = fract(sin(dot(floor(vWorldPos.xz * 0.22), vec2(39.3, 17.9))) * 24634.6);
         albedo *= (0.90 + 0.16 * grain) * (0.92 + 0.14 * patchF);
         roughness = 0.82;
+        bumpHeight = grain;
+        bumpStrength = 0.55;
     } else if (matKind == 2) {
         if (abs(N.y) < 0.45) {
             float wx = fract(vWorldPos.x * 0.42 + vWorldPos.z * 0.42);
@@ -285,34 +356,45 @@ void main() {
                 glassCol += vec3(0.35, 0.42, 0.50) * streak * (1.0 - step(0.45, cellHash));
                 albedo = mix(glassCol, albedo * 0.45, clamp(mullion, 0.0, 1.0));
                 roughness = 0.12;
-                emissiveBoost = max(emissiveBoost, step(0.55, cellHash) * 0.45);
+                metalness = 0.10;
+                emissiveBoost = max(emissiveBoost, step(0.55, cellHash) * (0.45 + uNightFactor * 1.05));
             } else {
                 float seam = step(0.94, wy);
                 float balcony = step(wy, 0.10);
                 albedo *= (1.0 - seam * 0.12 - balcony * 0.16);
+                bumpHeight = 1.0 - seam - balcony * 0.7;
+                bumpStrength = 0.8;
             }
         }
     } else if (matKind == 3) {
+        // Carroceria: verniz metalico PBR
         roughness = 0.18;
+        metalness = 0.65;
     } else if (matKind == 4) {
         roughness = 0.08;
+        metalness = 0.10;
         emissiveBoost = max(emissiveBoost, 0.12);
     } else if (matKind == 5) {
         float pulse = 0.90 + 0.10 * sin(uTime * 2.6);
-        emissiveBoost = max(emissiveBoost, 0.95) * pulse;
+        emissiveBoost = max(emissiveBoost, 0.95) * pulse * (1.0 + uNightFactor * 0.9);
         roughness = 0.25;
+        metalness = 0.20;
     } else if (matKind == 6) {
         float blade = fract(sin(dot(floor(vWorldPos.xz * 3.5), vec2(41.3, 19.7))) * 12734.1);
         float patchF = 0.5 + 0.5 * sin(vWorldPos.x * 0.45 + sin(vWorldPos.z * 0.38) * 2.0);
         albedo = mix(albedo * vec3(0.82, 0.95, 0.70), albedo * vec3(1.10, 1.08, 0.78), patchF);
         albedo *= (0.93 + 0.14 * blade);
         roughness = 0.90;
+        bumpHeight = blade;
+        bumpStrength = 0.35;
     } else if (matKind == 7) {
         vec2 tileUv = vWorldPos.xz * 0.85;
         vec2 tileFract = fract(tileUv);
         float border = step(0.94, tileFract.x) + step(0.94, tileFract.y);
         float checker = mod(floor(tileUv.x) + floor(tileUv.y), 2.0);
         albedo = albedo * (0.96 + 0.04 * checker) * (1.0 - clamp(border, 0.0, 1.0) * 0.10);
+        bumpHeight = 1.0 - clamp(border, 0.0, 1.0);
+        bumpStrength = 0.7;
         if (N.y > 0.9 && vWorldPos.y < 0.30) {
             float wave = sin(vWorldPos.x * 0.85 + sin(vWorldPos.z * 0.50) * 1.7);
             float band = smoothstep(0.20, 0.80, wave);
@@ -323,6 +405,8 @@ void main() {
         float rings = 0.5 + 0.5 * sin(vWorldPos.y * 14.0);
         albedo *= (0.86 + 0.20 * rings);
         roughness = 0.92;
+        bumpHeight = rings;
+        bumpStrength = 0.6;
     } else if (matKind == 0) {
         float stain = fract(sin(dot(floor(vec2(vWorldPos.x + vWorldPos.z, vWorldPos.y) * 1.7), vec2(23.7, 41.1))) * 17321.4);
         albedo *= (0.96 + 0.07 * stain);
@@ -332,46 +416,68 @@ void main() {
             float mortar = step(brickY, 0.07) + step(brickX, 0.045);
             albedo *= (1.0 - clamp(mortar, 0.0, 1.0) * 0.12);
             roughness = 0.85;
+            bumpHeight = 1.0 - clamp(mortar, 0.0, 1.0);
+            bumpStrength = 0.9;
         }
     }
 
-    vec3 skyAmb = vec3(0.46, 0.58, 0.86);
-    vec3 groundAmb = vec3(0.38, 0.28, 0.22);
-    float hemi = N.y * 0.5 + 0.5;
-    float ambIntensity = (uEnhancedAmbient == 1) ? 0.52 : 0.44;
-    vec3 ambient = mix(groundAmb, skyAmb, hemi) * ambIntensity * albedo;
-
-    float diff = max(dot(N, L), 0.0);
-    vec3 sunColor = vec3(1.05, 0.72, 0.47) * 1.18;
-
-    float shadow = 0.0;
-    if (uUseDynamicShadows == 1 && diff > 0.01) {
-        shadow = calcShadow(vLightSpacePos, N);
+    if (bumpStrength > 0.001) {
+        N = perturbNormalBump(N, vWorldPos, bumpHeight, bumpStrength);
     }
 
+    float hemi = N.y * 0.5 + 0.5;
+    float ambBoost = (uEnhancedAmbient == 1) ? 1.08 : 0.92;
+    vec3 ambient = mix(uAmbientGround, uAmbientSky, hemi) * ambBoost * albedo;
+
+    float ndotl = max(dot(N, L), 0.0);
+    // Folhagem: difuso com wrap (luz atravessa a folha) em vez de corte seco
+    float diff = (matKind == 6)
+        ? clamp((dot(N, L) + 0.55) / 1.55, 0.0, 1.0)
+        : ndotl;
+
+    float shadow = 0.0;
+    if (uUseDynamicShadows == 1 && ndotl > 0.01) {
+        shadow = calcShadow(vLightSpacePos, N) * uShadowStrength;
+    }
+    float lightVisibility = 1.0 - shadow;
+
+    // PBR direto: GGX + geometria Smith + Fresnel-Schlick (2.8)
     vec3 H = normalize(L + V);
-    float shininess = mix(12.0, 96.0, 1.0 - roughness);
-    float spec = pow(max(dot(N, H), 0.0), shininess) * (1.0 - roughness) * 0.65;
+    float ndotv = max(dot(N, V), 0.0);
+    float ndoth = max(dot(N, H), 0.0);
+    float vdoth = max(dot(V, H), 0.0);
+    vec3 f0 = mix(vec3(0.04), albedo, metalness);
+    vec3 fresnelTerm = fresnelSchlick(vdoth, f0);
+    float ndfTerm = distributionGgx(ndoth, roughness);
+    float geoTerm = geometrySchlickGgx(ndotv, roughness) * geometrySchlickGgx(ndotl, roughness);
+    vec3 specularTerm = (ndfTerm * geoTerm * fresnelTerm) /
+        max(4.0 * ndotv * ndotl, 0.001);
+    // Escala artistica: sem dividir o difuso por pi (preserva o brilho 2.7)
+    vec3 diffuseTerm = (1.0 - fresnelTerm) * (1.0 - metalness) * albedo;
+    vec3 directLight = (diffuseTerm * diff + specularTerm * ndotl * 2.2) * uSunColor;
+
+    // SSS simulado barato, so folhagem: contraluz translucida
+    vec3 subsurfaceTerm = vec3(0.0);
+    if (matKind == 6) {
+        float backLight = pow(max(dot(V, -L), 0.0), 3.0);
+        subsurfaceTerm = albedo * uSunColor * backLight * 0.38;
+    }
 
     vec3 reflectionTerm = vec3(0.0);
     if (uUseReflections == 1 && (matKind == 3 || matKind == 4 || matKind == 2)) {
         vec3 R = reflect(-V, N);
-        float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+        vec3 envFresnel = fresnelSchlick(ndotv, f0);
         vec3 envCol = sampleProceduralSky(R);
-        float reflWeight = (matKind == 3) ? 0.55 : (matKind == 4 ? 0.65 : 0.18);
-        reflectionTerm = envCol * fresnel * reflWeight;
+        float reflWeight = (matKind == 3) ? 0.85 : (matKind == 4 ? 0.95 : 0.35);
+        reflectionTerm = envCol * envFresnel * reflWeight;
     }
 
-    float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.16;
-    // Verniz automotivo / vidro: fresnel forte mesmo sem reflexo ligado
-    float clearcoat = (matKind == 3 || matKind == 4)
-        ? pow(1.0 - max(dot(N, V), 0.0), 4.0) * 0.38
-        : 0.0;
+    float rim = pow(1.0 - ndotv, 3.0) * 0.10;
     float ao = mix(0.74, 1.0, clamp(vWorldPos.y / 2.4, 0.0, 1.0));
-    vec3 litColor = (ambient + (1.0 - shadow) * (diff * albedo * sunColor + spec * sunColor)) * ao
-        + reflectionTerm + vec3(1.0, 0.62, 0.38) * rim
-        + vec3(0.75, 0.82, 0.95) * clearcoat;
+    vec3 litColor = (ambient + lightVisibility * (directLight + subsurfaceTerm)) * ao
+        + reflectionTerm + uSunColor * rim * 0.35;
     litColor += albedo * emissiveBoost;
+    litColor *= uExposure;
 
     float dist = length(uCameraPos - vWorldPos);
     float fogFactor = clamp((dist - uFogStart) / max(uFogEnd - uFogStart, 1.0), 0.0, 1.0);
@@ -396,29 +502,41 @@ precision mediump float;
 void main() {}
 """
 
+  // Blob shadows com GPU instancing (2.8): um unico draw call para todas.
+  // Atributos por instancia: aBlobData = (centroX, centroY, centroZ, alpha),
+  // aBlobShape = (cosYaw, sinYaw, escalaX, escalaZ).
   const val BLOB_VERTEX_SHADER = """#version 300 es
 precision highp float;
 layout(location = 0) in vec3 aPos;
 layout(location = 2) in vec2 aUv;
-uniform mat4 uModel;
+layout(location = 5) in vec4 aBlobData;
+layout(location = 6) in vec4 aBlobShape;
 uniform mat4 uViewProj;
 out vec2 vUv;
+out float vAlpha;
 void main() {
     vUv = aUv;
-    gl_Position = uViewProj * uModel * vec4(aPos, 1.0);
+    vAlpha = aBlobData.w;
+    vec2 localXZ = vec2(aPos.x * aBlobShape.z, aPos.z * aBlobShape.w);
+    vec2 rotatedXZ = vec2(
+        localXZ.x * aBlobShape.x + localXZ.y * aBlobShape.y,
+        -localXZ.x * aBlobShape.y + localXZ.y * aBlobShape.x
+    );
+    vec3 worldPos = aBlobData.xyz + vec3(rotatedXZ.x, 0.0, rotatedXZ.y);
+    gl_Position = uViewProj * vec4(worldPos, 1.0);
 }
 """
 
   const val BLOB_FRAGMENT_SHADER = """#version 300 es
 precision mediump float;
 in vec2 vUv;
-uniform float uAlpha;
+in float vAlpha;
 out vec4 fragColor;
 void main() {
     vec2 centered = vUv * 2.0 - 1.0;
     float r = length(centered);
     float mask = smoothstep(1.0, 0.15, r);
-    fragColor = vec4(0.05, 0.06, 0.08, mask * uAlpha);
+    fragColor = vec4(0.05, 0.06, 0.08, mask * vAlpha);
 }
 """
 
@@ -462,6 +580,10 @@ precision highp float;
 in vec3 vDir;
 uniform vec3 uSunDir;
 uniform float uTime;
+uniform vec3 uSkyZenith;
+uniform vec3 uSkyHorizon;
+uniform vec3 uSunColor;
+uniform float uNightFactor;
 out vec4 fragColor;
 
 float hash(vec2 p) {
@@ -482,21 +604,33 @@ float noise(vec2 p) {
 void main() {
     vec3 dir = normalize(vDir);
     float h = clamp(dir.y, 0.0, 1.0);
-    vec3 zenith = vec3(0.18, 0.32, 0.66);
-    vec3 horizon = vec3(0.98, 0.62, 0.42);
-    vec3 sky = mix(horizon, zenith, pow(h, 0.55));
-    sky = mix(sky, vec3(0.94, 0.46, 0.54), (1.0 - h) * (1.0 - h) * 0.42);
+    vec3 sky = mix(uSkyHorizon, uSkyZenith, pow(h, 0.55));
+    sky = mix(sky, vec3(0.94, 0.46, 0.54), (1.0 - h) * (1.0 - h) * 0.42 * (1.0 - uNightFactor));
+
+    // Estrelas procedurais a noite (hash em grade esferica, sem textura)
+    if (uNightFactor > 0.02 && dir.y > 0.02) {
+        vec2 starUv = vec2(atan(dir.z, dir.x) * 28.0, dir.y * 64.0);
+        vec2 starCell = floor(starUv);
+        float starHash = hash(starCell);
+        vec2 starLocal = fract(starUv) - 0.5;
+        float starPoint = smoothstep(0.16, 0.0, length(starLocal)) * step(0.992, starHash);
+        float twinkle = 0.75 + 0.25 * sin(uTime * 2.4 + starHash * 40.0);
+        sky += vec3(0.90, 0.94, 1.0) * starPoint * twinkle * uNightFactor * smoothstep(0.02, 0.25, dir.y);
+    }
 
     if (dir.y > 0.03) {
         vec2 cloudUv = dir.xz / (dir.y + 0.25) * 1.4 + vec2(uTime * 0.008, uTime * 0.003);
         float n = noise(cloudUv * 2.2) * 0.65 + noise(cloudUv * 4.5) * 0.35;
         float cloud = smoothstep(0.56, 0.80, n) * smoothstep(0.03, 0.22, dir.y);
-        sky = mix(sky, vec3(1.0, 0.78, 0.70), cloud * 0.50);
+        vec3 cloudColor = mix(vec3(1.0, 0.78, 0.70), vec3(0.16, 0.19, 0.30), uNightFactor);
+        sky = mix(sky, cloudColor, cloud * 0.50);
     }
 
     float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
-    sky += vec3(1.0, 0.60, 0.32) * pow(sunDot, 18.0) * 0.65;
-    sky += vec3(1.0, 0.82, 0.58) * smoothstep(0.996, 0.9992, sunDot) * 1.0;
+    sky += uSunColor * pow(sunDot, 18.0) * 0.55;
+    // Disco do sol de dia; disco da lua a noite
+    sky += vec3(1.0, 0.82, 0.58) * smoothstep(0.996, 0.9992, sunDot) * (1.0 - uNightFactor);
+    sky += vec3(0.88, 0.92, 1.0) * smoothstep(0.9985, 0.9995, sunDot) * uNightFactor * 1.1;
 
     fragColor = vec4(sky, 1.0);
 }
@@ -526,13 +660,23 @@ uniform int uUseBloom;
 uniform int uUseVolumetric;
 uniform vec2 uSunScreenPos;
 uniform float uSunVisible;
+uniform vec3 uSunColor;
+uniform float uFarPlane;
+uniform float uExposure;
+uniform vec2 uMotionBlurUv;
 
 out vec4 fragColor;
 
 float linearizeDepth(float d) {
     float n = 0.25;
-    float f = 220.0;
+    float f = max(uFarPlane, 1.0);
     return (2.0 * n) / (f + n - d * (f - n));
+}
+
+// Tonemap ACES aproximado (filmic barato, sem LUT)
+vec3 acesTonemap(vec3 colorValue) {
+    return clamp((colorValue * (2.51 * colorValue + 0.03)) /
+        (colorValue * (2.43 * colorValue + 0.59) + 0.14), 0.0, 1.0);
 }
 
 vec3 sampleFxaa(vec2 uv) {
@@ -573,7 +717,19 @@ vec3 sampleFxaa(vec2 uv) {
 }
 
 void main() {
-    vec3 color = (uUseFxaa == 1) ? sampleFxaa(vUv) : texture(uSceneTex, vUv).rgb;
+    vec3 color;
+    float motionLen = length(uMotionBlurUv);
+    if (motionLen > 0.0008) {
+        // Motion blur de camera barato: 4 amostras ao longo do movimento.
+        // O HUD e Compose, fora deste passe, entao nunca borra.
+        vec3 blurAccum = texture(uSceneTex, vUv).rgb;
+        blurAccum += texture(uSceneTex, vUv - uMotionBlurUv * 0.33).rgb;
+        blurAccum += texture(uSceneTex, vUv - uMotionBlurUv * 0.66).rgb;
+        blurAccum += texture(uSceneTex, vUv - uMotionBlurUv).rgb;
+        color = blurAccum * 0.25;
+    } else {
+        color = (uUseFxaa == 1) ? sampleFxaa(vUv) : texture(uSceneTex, vUv).rgb;
+    }
 
     if (uUseSsao == 1) {
         float centerD = linearizeDepth(texture(uDepthTex, vUv).r);
@@ -619,13 +775,15 @@ void main() {
             if (d > 0.995) shaft += 1.0;
         }
         float radialFade = clamp(1.0 - length(vUv - uSunScreenPos) * 0.85, 0.0, 1.0);
-        color += vec3(1.0, 0.72, 0.48) * (shaft / 6.0) * radialFade * uSunVisible * 0.18;
+        color += uSunColor * (shaft / 6.0) * radialFade * uSunVisible * 0.16;
     }
 
+    // Exposicao do ciclo dia/noite + ACES; o fator compensa a curva filmica
+    color = acesTonemap(color * uExposure * 1.45);
     float gradeLuma = dot(color, vec3(0.299, 0.587, 0.114));
-    color = mix(vec3(gradeLuma), color, 1.18);
-    color = (color - 0.5) * 1.06 + 0.5;
-    color *= vec3(1.05, 0.99, 0.93);
+    color = mix(vec3(gradeLuma), color, 1.16);
+    color = (color - 0.5) * 1.05 + 0.5;
+    color *= vec3(1.04, 0.99, 0.94);
     float vignette = 1.0 - smoothstep(0.45, 1.25, length(vUv - 0.5) * 1.6);
     color *= (0.88 + 0.12 * vignette);
 

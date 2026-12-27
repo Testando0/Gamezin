@@ -11,6 +11,28 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
+/**
+ * Contadores reais de draw do frame (2.8, diagnóstico). Só a thread GL mexe.
+ * Todo caminho de desenho registra aqui: GpuMesh, DynamicMesh (skinned),
+ * blob instanciado e o quad do post.
+ */
+object DrawStats {
+  var drawCalls = 0
+    private set
+  var triangles = 0
+    private set
+
+  fun reset() {
+    drawCalls = 0
+    triangles = 0
+  }
+
+  fun record(indexCount: Int, instances: Int = 1) {
+    drawCalls++
+    triangles += (indexCount / 3) * instances
+  }
+}
+
 class GpuMesh(
   val vaoId: Int,
   val vboId: Int,
@@ -21,6 +43,7 @@ class GpuMesh(
     GLES32.glBindVertexArray(vaoId)
     GLES32.glDrawElements(GLES32.GL_TRIANGLES, indexCount, GLES32.GL_UNSIGNED_INT, 0)
     GLES32.glBindVertexArray(0)
+    DrawStats.record(indexCount)
   }
 
   fun dispose() {
@@ -124,11 +147,33 @@ class GpuMesh(
 }
 
 /**
- * Bakes all static Redland architecture (ground, plaza, monument plinth, buildings, shops,
- * flower planters, tree trunks/canopies, streetlamp poles/bulbs) into ONE single GPU VBO
- * to eliminate ~130 draw calls per frame on entry-level GPUs like Galaxy A14.
+ * Um chunk espacial do mundo estático (2.8): geometria idêntica à do batch
+ * único antigo, mas agrupada em células de ~90m para frustum/distance
+ * culling de verdade. Bounds vêm dos vértices reais (inclui yaw), então o
+ * teste de esfera é conservador e nenhum objeto some.
+ */
+class StaticWorldChunk(
+  val mesh: GpuMesh,
+  val centerX: Float,
+  val centerY: Float,
+  val centerZ: Float,
+  val radius: Float,
+  /** Chão/estrada gigantes não projetam sombra útil; fora do shadow pass. */
+  val castsShadow: Boolean,
+)
+
+/**
+ * Bakes static Redland architecture (ground, plaza, buildings, shops, flower
+ * planters, tree trunks/canopies, streetlamp poles/bulbs) into spatial GPU
+ * chunks. Antes era 1 mesh só (1 draw call, mas custo de vértice do mundo
+ * inteiro sempre); agora só os chunks visíveis são desenhados.
  */
 object StaticWorldBatchBuilder {
+  private const val CELL_SIZE = 90f
+
+  /** Caixas maiores que isto (chão, asfalto) vão p/ um chunk próprio sempre visível. */
+  private const val OVERSIZED = 180f
+
   private val unitCubeVerts = floatArrayOf(
     // Front (+Z)
     -0.5f, -0.5f,  0.5f, 0f, 0f, 1f, 0f, 0f,
@@ -162,20 +207,24 @@ object StaticWorldBatchBuilder {
     -0.5f, -0.5f,  0.5f, 0f, -1f, 0f, 0f, 1f,
   )
 
-  fun build(world: GhostCityWorld): GpuMesh {
-    val totalBoxes =
+  private class BoxSpec(
+    val tx: Float, val ty: Float, val tz: Float,
+    val sx: Float, val sy: Float, val sz: Float,
+    val r: Float, val g: Float, val b: Float,
+    val mat: MaterialKind,
+    val emissive: Float,
+    val yawDeg: Float,
+  )
+
+  fun buildChunks(world: GhostCityWorld): List<StaticWorldChunk> {
+    val boxes = ArrayList<BoxSpec>(
       world.staticBoxes.size +
         world.treePositions.size * 5 +
         world.flowerPlanterPositions.size * 6 +
-        world.lampPositions.size * 4
+        world.lampPositions.size * 4,
+    )
 
-    val verts = FloatArray(totalBoxes * 24 * 13)
-    val indices = IntArray(totalBoxes * 36)
-    var vCursor = 0
-    var iCursor = 0
-    var vertBase = 0
-
-    fun appendBox(
+    fun addBox(
       tx: Float, ty: Float, tz: Float,
       sx: Float, sy: Float, sz: Float,
       r: Float, g: Float, b: Float,
@@ -183,33 +232,119 @@ object StaticWorldBatchBuilder {
       emissive: Float = 0f,
       yawDeg: Float = 0f,
     ) {
-      val rad = yawDeg * (PI.toFloat() / 180f)
+      boxes += BoxSpec(tx, ty, tz, sx, sy, sz, r, g, b, mat, emissive, yawDeg)
+    }
+
+    for (box in world.staticBoxes) {
+      addBox(
+        box.x, box.y, box.z,
+        box.sx, box.sy, box.sz,
+        box.color[0], box.color[1], box.color[2],
+        box.material, box.emissiveStrength, box.yawDeg,
+      )
+    }
+
+    for (t in world.treePositions) {
+      addBox(t.x, 0.22f, t.z, 1.15f, 0.22f, 1.15f, 0.72f, 0.72f, 0.74f, MaterialKind.PLAZA_TILE)
+      addBox(t.x, 1.25f, t.z, 0.38f, 2.3f, 0.38f, 0.42f, 0.25f, 0.15f, MaterialKind.WOOD_BARK)
+      addBox(t.x, 2.95f, t.z, 2.45f, 1.85f, 2.45f, 0.22f, 0.58f, 0.23f, MaterialKind.GRASS_FOLIAGE)
+      addBox(t.x + 0.48f, 2.75f, t.z + 0.32f, 1.45f, 1.35f, 1.45f, 0.30f, 0.68f, 0.28f, MaterialKind.GRASS_FOLIAGE)
+      addBox(t.x - 0.18f, 3.95f, t.z - 0.12f, 1.45f, 1.05f, 1.45f, 0.28f, 0.66f, 0.26f, MaterialKind.GRASS_FOLIAGE)
+    }
+
+    for (p in world.flowerPlanterPositions) {
+      addBox(p.x, 0.78f, p.z, 3.05f, 0.22f, 1.02f, 0.22f, 0.54f, 0.22f, MaterialKind.GRASS_FOLIAGE)
+      for (f in -2..2) {
+        val (fr, fg, fb) = when (kotlin.math.abs(f)) {
+          2 -> Triple(1.00f, 0.45f, 0.74f)
+          1 -> Triple(0.98f, 0.96f, 0.98f)
+          else -> Triple(0.98f, 0.80f, 0.26f)
+        }
+        addBox(
+          p.x + f * 0.56f, 0.98f, p.z + (if (f % 2 == 0) 0.12f else -0.12f),
+          0.26f, 0.22f, 0.26f,
+          fr, fg, fb,
+          MaterialKind.MATTE_PLASTER,
+        )
+      }
+    }
+
+    for (l in world.lampPositions) {
+      addBox(l.x, 0.30f, l.z, 0.42f, 0.42f, 0.42f, 0.16f, 0.18f, 0.22f, MaterialKind.CAR_METALLIC)
+      addBox(l.x, 2.25f, l.z, 0.15f, 3.9f, 0.15f, 0.18f, 0.20f, 0.24f, MaterialKind.CAR_METALLIC)
+      addBox(l.x, 4.30f, l.z, 0.42f, 0.48f, 0.42f, 1.00f, 0.93f, 0.72f, MaterialKind.EMISSIVE_NEON, 0.88f)
+      addBox(l.x, 4.60f, l.z, 0.56f, 0.12f, 0.56f, 0.14f, 0.16f, 0.20f, MaterialKind.CAR_METALLIC)
+    }
+
+    // Agrupa por célula espacial; caixas gigantes (chão/asfalto) ficam num
+    // chunk próprio de raio enorme, sempre visível, sem arrastar a célula
+    // central inteira junto.
+    val grouped = LinkedHashMap<Long, ArrayList<BoxSpec>>()
+    for (box in boxes) {
+      val key = if (maxOf(box.sx, box.sz) > OVERSIZED) {
+        Long.MIN_VALUE
+      } else {
+        val cellX = kotlin.math.floor(box.tx / CELL_SIZE).toLong()
+        val cellZ = kotlin.math.floor(box.tz / CELL_SIZE).toLong()
+        (cellX shl 32) xor (cellZ and 0xFFFFFFFFL)
+      }
+      grouped.getOrPut(key) { ArrayList() } += box
+    }
+
+    return grouped.values.map { chunkBoxes -> buildChunk(chunkBoxes) }
+  }
+
+  private fun buildChunk(chunkBoxes: List<BoxSpec>): StaticWorldChunk {
+    val verts = FloatArray(chunkBoxes.size * 24 * 13)
+    val indices = IntArray(chunkBoxes.size * 36)
+    var vCursor = 0
+    var iCursor = 0
+    var vertBase = 0
+    var minX = Float.MAX_VALUE; var maxX = -Float.MAX_VALUE
+    var minY = Float.MAX_VALUE; var maxY = -Float.MAX_VALUE
+    var minZ = Float.MAX_VALUE; var maxZ = -Float.MAX_VALUE
+    var castsShadow = false
+
+    for (box in chunkBoxes) {
+      // Só deixa de projetar se TODAS as caixas forem chão/estrada planos.
+      if (!(maxOf(box.sx, box.sz) > OVERSIZED && box.sy < 1f)) castsShadow = true
+      val rad = box.yawDeg * (PI.toFloat() / 180f)
       val c = cos(rad)
       val s = sin(rad)
-      val matF = mat.shaderId.toFloat()
+      val matF = box.mat.shaderId.toFloat()
 
       for (v in 0 until 24) {
         val o = v * 8
-        val lx = unitCubeVerts[o] * sx
-        val ly = unitCubeVerts[o + 1] * sy
-        val lz = unitCubeVerts[o + 2] * sz
+        val lx = unitCubeVerts[o] * box.sx
+        val ly = unitCubeVerts[o + 1] * box.sy
+        val lz = unitCubeVerts[o + 2] * box.sz
         val nx = unitCubeVerts[o + 3]
         val ny = unitCubeVerts[o + 4]
         val nz = unitCubeVerts[o + 5]
 
-        verts[vCursor++] = tx + lx * c + lz * s
-        verts[vCursor++] = ty + ly
-        verts[vCursor++] = tz - lx * s + lz * c
+        val wx = box.tx + lx * c + lz * s
+        val wy = box.ty + ly
+        val wz = box.tz - lx * s + lz * c
+        if (wx < minX) minX = wx
+        if (wx > maxX) maxX = wx
+        if (wy < minY) minY = wy
+        if (wy > maxY) maxY = wy
+        if (wz < minZ) minZ = wz
+        if (wz > maxZ) maxZ = wz
+
+        verts[vCursor++] = wx
+        verts[vCursor++] = wy
+        verts[vCursor++] = wz
         verts[vCursor++] = nx * c + nz * s
         verts[vCursor++] = ny
         verts[vCursor++] = -nx * s + nz * c
         verts[vCursor++] = unitCubeVerts[o + 6]
         verts[vCursor++] = unitCubeVerts[o + 7]
-        verts[vCursor++] = r
-        verts[vCursor++] = g
-        verts[vCursor++] = b
+        verts[vCursor++] = box.r
+        verts[vCursor++] = box.g
+        verts[vCursor++] = box.b
         verts[vCursor++] = matF
-        verts[vCursor++] = emissive
+        verts[vCursor++] = box.emissive
       }
 
       for (face in 0 until 6) {
@@ -224,48 +359,18 @@ object StaticWorldBatchBuilder {
       vertBase += 24
     }
 
-    for (box in world.staticBoxes) {
-      appendBox(
-        box.x, box.y, box.z,
-        box.sx, box.sy, box.sz,
-        box.color[0], box.color[1], box.color[2],
-        box.material, box.emissiveStrength, box.yawDeg,
-      )
-    }
-
-    for (t in world.treePositions) {
-      appendBox(t.x, 0.22f, t.z, 1.15f, 0.22f, 1.15f, 0.72f, 0.72f, 0.74f, MaterialKind.PLAZA_TILE)
-      appendBox(t.x, 1.25f, t.z, 0.38f, 2.3f, 0.38f, 0.42f, 0.25f, 0.15f, MaterialKind.WOOD_BARK)
-      appendBox(t.x, 2.95f, t.z, 2.45f, 1.85f, 2.45f, 0.22f, 0.58f, 0.23f, MaterialKind.GRASS_FOLIAGE)
-      appendBox(t.x + 0.48f, 2.75f, t.z + 0.32f, 1.45f, 1.35f, 1.45f, 0.30f, 0.68f, 0.28f, MaterialKind.GRASS_FOLIAGE)
-      appendBox(t.x - 0.18f, 3.95f, t.z - 0.12f, 1.45f, 1.05f, 1.45f, 0.28f, 0.66f, 0.26f, MaterialKind.GRASS_FOLIAGE)
-    }
-
-    for (p in world.flowerPlanterPositions) {
-      appendBox(p.x, 0.78f, p.z, 3.05f, 0.22f, 1.02f, 0.22f, 0.54f, 0.22f, MaterialKind.GRASS_FOLIAGE)
-      for (f in -2..2) {
-        val (fr, fg, fb) = when (kotlin.math.abs(f)) {
-          2 -> Triple(1.00f, 0.45f, 0.74f)
-          1 -> Triple(0.98f, 0.96f, 0.98f)
-          else -> Triple(0.98f, 0.80f, 0.26f)
-        }
-        appendBox(
-          p.x + f * 0.56f, 0.98f, p.z + (if (f % 2 == 0) 0.12f else -0.12f),
-          0.26f, 0.22f, 0.26f,
-          fr, fg, fb,
-          MaterialKind.MATTE_PLASTER,
-        )
-      }
-    }
-
-    for (l in world.lampPositions) {
-      appendBox(l.x, 0.30f, l.z, 0.42f, 0.42f, 0.42f, 0.16f, 0.18f, 0.22f, MaterialKind.CAR_METALLIC)
-      appendBox(l.x, 2.25f, l.z, 0.15f, 3.9f, 0.15f, 0.18f, 0.20f, 0.24f, MaterialKind.CAR_METALLIC)
-      appendBox(l.x, 4.30f, l.z, 0.42f, 0.48f, 0.42f, 1.00f, 0.93f, 0.72f, MaterialKind.EMISSIVE_NEON, 0.88f)
-      appendBox(l.x, 4.60f, l.z, 0.56f, 0.12f, 0.56f, 0.14f, 0.16f, 0.20f, MaterialKind.CAR_METALLIC)
-    }
-
-    return GpuMesh.uploadBatched(verts, indices)
+    val centerX = (minX + maxX) * 0.5f
+    val centerY = (minY + maxY) * 0.5f
+    val centerZ = (minZ + maxZ) * 0.5f
+    val radius = sqrt(
+      (maxX - centerX) * (maxX - centerX) +
+        (maxY - centerY) * (maxY - centerY) +
+        (maxZ - centerZ) * (maxZ - centerZ),
+    )
+    return StaticWorldChunk(
+      GpuMesh.uploadBatched(verts, indices),
+      centerX, centerY, centerZ, radius, castsShadow,
+    )
   }
 }
 

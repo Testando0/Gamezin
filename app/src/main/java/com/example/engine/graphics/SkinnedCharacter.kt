@@ -776,6 +776,7 @@ class DynamicMesh(
     GLES32.glBindVertexArray(vaoId)
     GLES32.glDrawElements(GLES32.GL_TRIANGLES, indexCount, GLES32.GL_UNSIGNED_INT, 0)
     GLES32.glBindVertexArray(0)
+    DrawStats.record(indexCount)
   }
 
   fun dispose() {

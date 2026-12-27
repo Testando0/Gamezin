@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -74,6 +75,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.engine.graphics.EnvironmentCycle
+import com.example.engine.graphics.GraphicsDiagnostics
 import com.example.engine.graphics.GraphicsPreset
 import com.example.game.model.HudSnapshot
 import com.example.game.model.InventoryItem
@@ -412,7 +415,13 @@ fun InventoryModal(
 fun GraphicsSettingsModal(
   currentPreset: GraphicsPreset,
   fps: Int,
+  autoQuality: Boolean = true,
+  motionBlurEnabled: Boolean = true,
+  motionBlurIntensity: Float = 0.5f,
+  diagnostics: GraphicsDiagnostics = GraphicsDiagnostics(),
   onSelectPreset: (GraphicsPreset) -> Unit,
+  onToggleAuto: (Boolean) -> Unit = {},
+  onMotionBlurChanged: (Boolean, Float) -> Unit = { _, _ -> },
   onDismiss: () -> Unit,
 ) {
   ModalScrim(onDismiss = onDismiss) {
@@ -424,7 +433,12 @@ fun GraphicsSettingsModal(
         .fillMaxWidth(0.88f)
         .border(1.5.dp, RedgovGold.copy(alpha = 0.6f), RoundedCornerShape(18.dp)),
     ) {
-      Column(modifier = Modifier.padding(16.dp)) {
+      Column(
+        modifier = Modifier
+          .padding(16.dp)
+          .heightIn(max = 640.dp)
+          .verticalScroll(rememberScrollState()),
+      ) {
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.SpaceBetween,
@@ -437,6 +451,35 @@ fun GraphicsSettingsModal(
           }
           IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Filled.Close, contentDescription = "Fechar Gráficos", tint = HudTextPrimary)
+          }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // Modo Automático: governador adaptativo com teto no preset escolhido
+        Surface(
+          color = if (autoQuality) RedgovPink.copy(alpha = 0.18f) else Color(0xFF131722),
+          shape = RoundedCornerShape(12.dp),
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .border(1.5.dp, if (autoQuality) RedgovPink else HudBorder, RoundedCornerShape(12.dp))
+            .clickable { onToggleAuto(!autoQuality) }
+            .testTag("preset_auto"),
+        ) {
+          Column(modifier = Modifier.padding(12.dp)) {
+            Text(
+              text = "AUTOMÁTICO" + if (autoQuality) " (ATIVO)" else "",
+              color = if (autoQuality) RedgovPink else HudTextPrimary,
+              fontSize = 14.sp,
+              fontWeight = FontWeight.ExtraBold,
+            )
+            Text(
+              "Ajusta preset e resolução sozinho p/ manter o FPS. Teto atual: " +
+                "${currentPreset.title} • rodando em ${diagnostics.effectivePreset.title}",
+              color = HudTextSecondary,
+              fontSize = 11.sp,
+            )
           }
         }
 
@@ -461,7 +504,11 @@ fun GraphicsSettingsModal(
               ) {
                 Column(modifier = Modifier.weight(1f)) {
                   Text(
-                    text = preset.title + if (selected) " (ATIVO)" else "",
+                    text = preset.title + when {
+                      selected && autoQuality -> " (TETO)"
+                      selected -> " (ATIVO)"
+                      else -> ""
+                    },
                     color = if (selected) RedgovPink else HudTextPrimary,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.ExtraBold,
@@ -469,6 +516,106 @@ fun GraphicsSettingsModal(
                   Text(preset.subtitle, color = HudTextSecondary, fontSize = 11.sp)
                 }
               }
+            }
+          }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Motion blur opcional (só ALTO/ULTRA têm folga p/ ele)
+        val motionBlurAvailable = diagnostics.effectivePreset.motionBlurAllowed
+        Surface(
+          color = Color(0xFF131722),
+          shape = RoundedCornerShape(12.dp),
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .border(1.5.dp, HudBorder, RoundedCornerShape(12.dp)),
+        ) {
+          Column(modifier = Modifier.padding(12.dp)) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  "Motion blur de câmera",
+                  color = HudTextPrimary,
+                  fontSize = 14.sp,
+                  fontWeight = FontWeight.ExtraBold,
+                )
+                Text(
+                  if (motionBlurAvailable) {
+                    "Borra só o mundo ao girar a câmera; o HUD nunca borra."
+                  } else {
+                    "Disponível no ALTO/ULTRA (preset atual: ${diagnostics.effectivePreset.title})."
+                  },
+                  color = HudTextSecondary,
+                  fontSize = 11.sp,
+                )
+              }
+              Button(
+                onClick = { onMotionBlurChanged(!motionBlurEnabled, motionBlurIntensity) },
+                colors = ButtonDefaults.buttonColors(
+                  containerColor = if (motionBlurEnabled) RedgovPink else Color(0xFF2A3040),
+                ),
+                modifier = Modifier.testTag("motion_blur_toggle"),
+              ) {
+                Text(if (motionBlurEnabled) "LIGADO" else "DESLIGADO", fontSize = 12.sp)
+              }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              for (level in listOf(0.25f, 0.5f, 0.75f, 1.0f)) {
+                val isLevel = motionBlurIntensity == level
+                OutlinedButton(
+                  onClick = { onMotionBlurChanged(true, level) },
+                  modifier = Modifier.weight(1f).testTag("motion_blur_${(level * 100).toInt()}"),
+                  colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = if (isLevel) RedgovPink.copy(alpha = 0.25f) else Color.Transparent,
+                  ),
+                ) {
+                  Text("${(level * 100).toInt()}%", fontSize = 12.sp, color = HudTextPrimary)
+                }
+              }
+            }
+          }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Diagnóstico real do renderer (atualiza ~2x/s)
+        Surface(
+          color = Color(0xFF0D1017),
+          shape = RoundedCornerShape(12.dp),
+          modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, HudBorder, RoundedCornerShape(12.dp)),
+        ) {
+          Column(modifier = Modifier.padding(12.dp)) {
+            Text(
+              "DIAGNÓSTICO",
+              color = RedgovGold,
+              fontSize = 13.sp,
+              fontWeight = FontWeight.ExtraBold,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            val diagLines = listOf(
+              "FPS ${diagnostics.fps} • frame ${"%.1f".format(diagnostics.frameMsAvg)}ms" +
+                " • p95 ${"%.1f".format(diagnostics.frameMsP95)}ms",
+              "Draw calls ${diagnostics.drawCalls} • triângulos ${diagnostics.triangles}",
+              "Chunks modelo ${diagnostics.modelChunksDrawn}/${diagnostics.modelChunksTotal}" +
+                " • mundo ${diagnostics.staticChunksDrawn}/${diagnostics.staticChunksTotal}",
+              "Preset efetivo ${diagnostics.effectivePreset.title}" +
+                if (diagnostics.autoQuality) " (automático)" else " (manual)",
+              "Resolução de renderização ${(diagnostics.resolutionScale * 100).toInt()}%",
+              "Memória Java ${diagnostics.javaHeapMb}MB • nativa ${diagnostics.nativeHeapMb}MB",
+              "Hora no jogo ${EnvironmentCycle.formatHour(diagnostics.timeOfDayHours)}" +
+                " (ciclo dia/noite de 12 min)",
+            )
+            for (line in diagLines) {
+              Text(line, color = HudTextSecondary, fontSize = 12.sp)
             }
           }
         }
@@ -533,7 +680,7 @@ fun PauseMenuModal(
         ) {
           Icon(Icons.Filled.Tune, contentDescription = null, tint = RedgovGold)
           Spacer(modifier = Modifier.width(8.dp))
-          Text("Configurações Gráficas (3 Perfis)", color = HudTextPrimary)
+          Text("Configurações Gráficas (Automático + 4 Perfis)", color = HudTextPrimary)
         }
         OutlinedButton(
           onClick = onOpenGlbGuide,
