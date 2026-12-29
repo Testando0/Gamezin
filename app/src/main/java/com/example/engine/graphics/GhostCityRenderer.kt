@@ -647,23 +647,8 @@ class GhostCityRenderer(
       if (!cameraFrustum.sphereVisible(cx, zone.surfaceY, cz, zoneRadius)) continue
       val shimmer = 0.05f * sin(t * 2.6f + cx * 0.05f)
       drawPart(cubeMesh, cx, zone.surfaceY, cz, 0f, 0f, 0f, w, 0.05f, d,
-        0.14f, 0.55f + shimmer, 0.78f + shimmer, MaterialKind.GLASS_STOREFRONT, 0.18f)
-      // Linhas de espuma deslizando no sentido do fluxo
-      val alongZ = d > w
-      for (i in 0 until 5) {
-        val flow = ((t * 1.6f + i * 37.0f) % 90f) - 45f
-        if (alongZ) {
-          val fz = cz + flow * (d / 110f)
-          if (fz < zone.minZ + 2f || fz > zone.maxZ - 2f) continue
-          drawPart(cubeMesh, cx + sin(i * 2.7f) * w * 0.28f, zone.surfaceY + 0.035f, fz,
-            0f, 0f, 0f, w * 0.42f, 0.02f, 0.22f, 0.85f, 0.95f, 1.0f, MaterialKind.EMISSIVE_NEON, 0.22f)
-        } else {
-          val fx = cx + flow * (w / 110f)
-          if (fx < zone.minX + 2f || fx > zone.maxX - 2f) continue
-          drawPart(cubeMesh, fx, zone.surfaceY + 0.035f, cz + sin(i * 2.7f) * d * 0.28f,
-            0f, 0f, 0f, 0.22f, 0.02f, d * 0.42f, 0.85f, 0.95f, 1.0f, MaterialKind.EMISSIVE_NEON, 0.22f)
-        }
-      }
+        0.14f, 0.55f + shimmer, 0.78f + shimmer, MaterialKind.GLASS_STOREFRONT, 0.0f)
+      // Espuma agora e do shader (crista quebrada por ruido); sem linhas brancas
     }
     // Espuma/bolhas ao redor de carro afundando (2.3)
     for (v in frame.vehicles) {

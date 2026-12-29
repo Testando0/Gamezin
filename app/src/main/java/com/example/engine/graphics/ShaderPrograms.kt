@@ -194,24 +194,55 @@ void main() {
         }
     }
 
-    // Agua (vidro horizontal): ondinhas animadas quebram o reflexo do sol
-    // e do ceu em brilhos dancando. Vitrine vertical fica intocada.
+    // Agua de lago/rio (vidro horizontal azul): receita classica de shader
+    // de agua estilizada -- cor profunda/rasa pela altura da onda, reflexo
+    // do ceu por fresnel de Schlick (limitado p/ nao estourar no
+    // entardecer), glitter estreito do sol e espuma so na crista quebrada
+    // por ruido. Vitrine vertical e vidro de carro intocados.
     float waterSurface = 0.0;
-    if (vMatKind > 3.5 && vMatKind < 4.5 && N.y > 0.9) {
+    vec3 waterColor = vec3(0.0);
+    if (vMatKind > 3.5 && vMatKind < 4.5 && N.y > 0.9 && albedo.b > 0.45) {
         waterSurface = 1.0;
         float wt = mod(uTime, 250.0);
         vec2 wp = vWorldPos.xz;
-        vec3 w1 = valueNoiseGrad(mod(wp * 0.55 + vec2(wt * 0.22, wt * 0.13), 192.0));
-        vec3 w2 = valueNoiseGrad(mod(wp * 1.45 - vec2(wt * 0.31, wt * 0.18) + 37.0, 192.0));
-        vec2 wgrad = (w1.yz * 0.6 + w2.yz * 0.8) * 0.45 * noiseFade;
-        N = normalize(N + vec3(-wgrad.x, 0.0, -wgrad.y));
-        // Profundidade pela onda: vale escuro, crista clara com espuma leve.
-        // Visivel de qualquer angulo, nao so contra o sol.
-        float wheight = w1.x * 0.6 + w2.x * 0.4;
-        vec3 deepCol = vec3(0.04, 0.26, 0.44);
-        vec3 shallowCol = vec3(0.22, 0.64, 0.82);
-        albedo = mix(albedo, mix(deepCol, shallowCol, wheight), noiseFade);
-        albedo += vec3(0.35, 0.45, 0.50) * smoothstep(0.74, 0.94, wheight) * 0.35 * noiseFade;
+        // 3 ondas direcionais: altura + derivada analitica p/ a normal
+        float ph1 = dot(wp, vec2(0.83, 0.55)) * 0.55 + wt * 1.15;
+        float ph2 = dot(wp, vec2(-0.47, 0.88)) * 0.95 + wt * 1.55;
+        float ph3 = dot(wp, vec2(0.24, -0.97)) * 1.90 + wt * 2.30;
+        float wheight = (sin(ph1) * 0.50 + sin(ph2) * 0.32 + sin(ph3) * 0.18) * 0.5 + 0.5;
+        vec2 wgrad = vec2(0.83, 0.55) * (cos(ph1) * 0.50 * 0.55)
+                   + vec2(-0.47, 0.88) * (cos(ph2) * 0.32 * 0.95)
+                   + vec2(0.24, -0.97) * (cos(ph3) * 0.18 * 1.90);
+        vec3 det = valueNoiseGrad(mod(wp * 2.6 + vec2(wt * 0.35, -wt * 0.22), 192.0));
+        wgrad += det.yz * 0.10;
+        wgrad *= 0.25 + 0.75 * noiseFade; // longe acalma, sem listra no horizonte
+        vec3 wN = normalize(vec3(-wgrad.x * 0.16, 1.0, -wgrad.y * 0.16));
+        vec3 wV = normalize(uCameraPos - vWorldPos);
+        vec3 wL = normalize(uSunDir);
+        float cosT = max(dot(wN, wV), 0.0);
+        float fres = 0.02 + 0.98 * pow(1.0 - cosT, 5.0);
+        vec3 deepCol = vec3(0.015, 0.15, 0.29);
+        vec3 shallowCol = vec3(0.05, 0.36, 0.50);
+        vec3 body = mix(deepCol, shallowCol, wheight * 0.75 + det.x * 0.25);
+        // reflexo do ceu do entardecer, teto de 55% p/ nao virar espelho branco
+        vec3 wR = reflect(-wV, wN);
+        vec3 skyCol = mix(vec3(0.85, 0.50, 0.38), vec3(0.30, 0.42, 0.68),
+            clamp(wR.y * 1.6, 0.0, 1.0));
+        vec3 wcol = mix(body, skyCol, clamp(fres, 0.0, 1.0) * 0.55);
+        // glitter do sol: caminho estreito e dancante
+        vec3 wH = normalize(wL + wV);
+        float ndh = max(dot(wN, wH), 0.0);
+        float ndh2 = ndh * ndh; float ndh4 = ndh2 * ndh2;
+        float ndh8 = ndh4 * ndh4; float ndh16 = ndh8 * ndh8;
+        float ndh32 = ndh16 * ndh16; float ndh64 = ndh32 * ndh32;
+        wcol += vec3(1.0, 0.62, 0.34) * (ndh64 * ndh64 * ndh64 * ndh64) * 1.3;
+        wcol += vec3(1.0, 0.70, 0.42) * ndh8 * 0.05;
+        // espuma fina so na crista, quebrada pelo ruido (nada de placa branca)
+        float foam = smoothstep(0.80, 0.96, wheight)
+                   * smoothstep(0.45, 0.75, det.x) * 0.28;
+        wcol = mix(wcol, vec3(0.85, 0.92, 0.95), foam);
+        waterColor = wcol;
+        N = wN;
     }
 
     float hemi = N.y * 0.5 + 0.5;
@@ -226,9 +257,11 @@ void main() {
     float luma = dot(lit, vec3(0.299, 0.587, 0.114));
     lit = mix(vec3(luma), lit, 1.16) * vec3(1.04, 0.99, 0.94);
 
+    if (waterSurface > 0.5) lit = waterColor;
+
     // Brilho de verniz (3 = lataria, 4 = vidro): reflexo do sol que anda
     // com a camera + fresnel do ceu do entardecer. pow via multiplicacao.
-    if (vMatKind > 2.5 && vMatKind < 4.5) {
+    if (vMatKind > 2.5 && vMatKind < 4.5 && waterSurface < 0.5) {
         vec3 V = normalize(uCameraPos - vWorldPos);
         vec3 H = normalize(normalize(uSunDir) + V);
         float ndh = max(dot(N, H), 0.0);
@@ -258,11 +291,6 @@ void main() {
         if (carGlass) lit = mix(lit, vec3(0.08, 0.12, 0.18), 0.55 * noiseFade);
         lit += (vec3(1.08, 0.74, 0.48) * spec * specStrength
             + envCol * (envBase + fres * envWeight)) * noiseFade;
-        // Agua: caminho largo de brilho do sol + reflexo do ceu mais presente
-        if (waterSurface > 0.5) {
-            lit += (vec3(1.08, 0.70, 0.42) * ndh8 * 0.18
-                + envCol * fres * 0.20) * noiseFade;
-        }
     }
 
     fragColor = vec4(mix(lit, uFogColor, vFogFactor), 1.0);
@@ -477,6 +505,7 @@ void main() {
     float roughness = 0.72;
     float emissiveBoost = vEmissive;
 
+    bool isWater = false;
     if (matKind == 1) {
         float patchNoise = fbm(vWorldPos.xz * 0.16);
         float grainNoise = valueNoise(vWorldPos.xz * 2.4);
@@ -521,6 +550,46 @@ void main() {
     } else if (matKind == 4) {
         roughness = 0.08;
         emissiveBoost = max(emissiveBoost, 0.12);
+        // Agua horizontal azul: mesma receita do LEVE com mais detalhe.
+        // Sem isso o vidro generico estourava de branco no MAXIMO.
+        if (N.y > 0.9 && albedo.b > 0.45) {
+            float wt = mod(uTime, 250.0);
+            vec2 wp = vWorldPos.xz;
+            float ph1 = dot(wp, vec2(0.83, 0.55)) * 0.55 + wt * 1.15;
+            float ph2 = dot(wp, vec2(-0.47, 0.88)) * 0.95 + wt * 1.55;
+            float ph3 = dot(wp, vec2(0.24, -0.97)) * 1.90 + wt * 2.30;
+            float ph4 = dot(wp, vec2(-0.92, -0.39)) * 3.40 + wt * 3.10;
+            float wheight = (sin(ph1) * 0.46 + sin(ph2) * 0.30
+                           + sin(ph3) * 0.16 + sin(ph4) * 0.08) * 0.5 + 0.5;
+            vec2 wgrad = vec2(0.83, 0.55) * (cos(ph1) * 0.46 * 0.55)
+                       + vec2(-0.47, 0.88) * (cos(ph2) * 0.30 * 0.95)
+                       + vec2(0.24, -0.97) * (cos(ph3) * 0.16 * 1.90)
+                       + vec2(-0.92, -0.39) * (cos(ph4) * 0.08 * 3.40);
+            float detN = fbm(wp * 2.6 + vec2(wt * 0.35, -wt * 0.22));
+            float detNx = fbm(wp * 2.6 + vec2(0.35, 0.0) + vec2(wt * 0.35, -wt * 0.22));
+            float detNz = fbm(wp * 2.6 + vec2(0.0, 0.35) + vec2(wt * 0.35, -wt * 0.22));
+            wgrad += vec2(detNx - detN, detNz - detN) * 0.55;
+            wgrad *= 0.25 + 0.75 * detailFade;
+            vec3 wN = normalize(vec3(-wgrad.x * 0.16, 1.0, -wgrad.y * 0.16));
+            float cosT = max(dot(wN, V), 0.0);
+            float fres = 0.02 + 0.98 * pow(1.0 - cosT, 5.0);
+            vec3 deepCol = vec3(0.015, 0.15, 0.29);
+            vec3 shallowCol = vec3(0.05, 0.36, 0.50);
+            vec3 body = mix(deepCol, shallowCol, wheight * 0.75 + detN * 0.25);
+            vec3 skyCol = sampleProceduralSky(reflect(-V, wN));
+            vec3 wcol = mix(body, skyCol, clamp(fres, 0.0, 1.0) * 0.55);
+            vec3 wH = normalize(L + V);
+            float ndh = max(dot(wN, wH), 0.0);
+            wcol += vec3(1.0, 0.62, 0.34) * pow(ndh, 320.0) * 1.3;
+            wcol += vec3(1.0, 0.70, 0.42) * pow(ndh, 8.0) * 0.05;
+            float foam = smoothstep(0.80, 0.96, wheight)
+                       * smoothstep(0.45, 0.75, detN) * 0.28;
+            wcol = mix(wcol, vec3(0.85, 0.92, 0.95), foam);
+            albedo = wcol;
+            isWater = true; // cor final da agua, sem luz generica por cima
+            roughness = 1.0;
+            N = wN;
+        }
     } else if (matKind == 5) {
         float pulse = 0.90 + 0.10 * sin(uTime * 2.6);
         emissiveBoost = max(emissiveBoost, 0.95) * pulse;
@@ -600,6 +669,7 @@ void main() {
         + reflectionTerm + vec3(1.0, 0.62, 0.38) * rim
         + vec3(0.75, 0.82, 0.95) * clearcoat;
     litColor += albedo * emissiveBoost;
+    if (isWater) litColor = albedo;
 
     float fogFactor = clamp((dist - uFogStart) / max(uFogEnd - uFogStart, 1.0), 0.0, 1.0);
     vec3 finalRgb = mix(litColor, uFogColor, fogFactor);
