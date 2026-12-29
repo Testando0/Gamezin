@@ -99,6 +99,7 @@ class GhostCityRenderer(
   private var uSkyTime = -1
   private var uFastSkyVp = -1
   private var uFastSkySun = -1
+  private var uFastSkyTime = -1
   private var uPostScene = -1
   private var uPostDepth = -1
   private var uPostTexel = -1
@@ -255,6 +256,7 @@ class GhostCityRenderer(
       fastSkyProgram = ShaderPrograms.compileProgram(ShaderPrograms.SKY_VERTEX_SHADER, ShaderPrograms.SKY_FAST_FRAGMENT_SHADER)
       uFastSkyVp = GLES32.glGetUniformLocation(fastSkyProgram, "uViewProjNoTrans")
       uFastSkySun = GLES32.glGetUniformLocation(fastSkyProgram, "uSunDir")
+      uFastSkyTime = GLES32.glGetUniformLocation(fastSkyProgram, "uTime")
     }
     if (blobProgram == 0) {
       blobProgram = ShaderPrograms.compileProgram(ShaderPrograms.BLOB_VERTEX_SHADER, ShaderPrograms.BLOB_FRAGMENT_SHADER)
@@ -479,6 +481,8 @@ class GhostCityRenderer(
         GLES32.glUseProgram(fastSkyProgram)
         GLES32.glUniformMatrix4fv(uFastSkyVp, 1, false, viewProjNoTrans, 0)
         GLES32.glUniform3f(uFastSkySun, sunDir.x, sunDir.y, sunDir.z)
+        // Volta de 250s: deslocamento das nuvens fecha em celula inteira, sem salto
+        GLES32.glUniform1f(uFastSkyTime, elapsedTime % 250f)
         drawn = true
       }
     } else if (skyProgram != 0) {

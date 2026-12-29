@@ -171,14 +171,49 @@ void main() {
 precision mediump float;
 in vec3 vDir;
 uniform vec3 uSunDir;
+uniform float uTime;
 out vec4 fragColor;
+
+// Nuvens procedurais baratas (mesmo ruido de valor do mundo LEVE, sem sin)
+float hashNoSin(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+float valueNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hashNoSin(i);
+    float b = hashNoSin(i + vec2(1.0, 0.0));
+    float c = hashNoSin(i + vec2(0.0, 1.0));
+    float d = hashNoSin(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
 void main() {
     vec3 dir = normalize(vDir);
     float h = clamp(dir.y, 0.0, 1.0);
     vec3 sky = mix(vec3(0.98, 0.62, 0.42), vec3(0.20, 0.34, 0.68), sqrt(h));
     sky = mix(sky, vec3(0.96, 0.48, 0.52), (1.0 - h) * (1.0 - h) * 0.45);
     float sunDot = max(dot(dir, uSunDir), 0.0);
+
+    // Nuvens em 2 oitavas derivando devagar, acesas pelo sol do entardecer.
+    // uTime vem com volta de 250s (deslocamento inteiro) p/ nao perder precisao.
+    if (dir.y > 0.03) {
+        vec2 cloudUv = dir.xz / (dir.y + 0.25) * 1.4 + vec2(uTime * 0.008, uTime * 0.004);
+        float n = valueNoise(cloudUv * 2.2) * 0.65 + valueNoise(cloudUv * 4.5) * 0.35;
+        float cloud = smoothstep(0.56, 0.80, n) * smoothstep(0.03, 0.22, dir.y);
+        vec3 cloudShadow = vec3(0.62, 0.52, 0.62);
+        vec3 cloudLit = vec3(1.0, 0.78, 0.70);
+        vec3 cloudCol = mix(cloudShadow, cloudLit, clamp(sunDot * 1.4, 0.0, 1.0));
+        sky = mix(sky, cloudCol, cloud * 0.55);
+    }
+
     sky += vec3(1.0, 0.62, 0.34) * (sunDot * sunDot * sunDot * 0.55);
+    // Disco do sol definido, igual ao ceu dos perfis altos
+    sky += vec3(1.0, 0.82, 0.58) * smoothstep(0.996, 0.9992, sunDot);
     fragColor = vec4(sky, 1.0);
 }
 """
