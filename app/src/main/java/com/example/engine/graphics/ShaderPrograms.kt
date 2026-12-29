@@ -203,9 +203,15 @@ void main() {
         vec2 wp = vWorldPos.xz;
         vec3 w1 = valueNoiseGrad(mod(wp * 0.55 + vec2(wt * 0.22, wt * 0.13), 192.0));
         vec3 w2 = valueNoiseGrad(mod(wp * 1.45 - vec2(wt * 0.31, wt * 0.18) + 37.0, 192.0));
-        vec2 wgrad = (w1.yz * 0.6 + w2.yz * 0.8) * 0.22 * noiseFade;
+        vec2 wgrad = (w1.yz * 0.6 + w2.yz * 0.8) * 0.45 * noiseFade;
         N = normalize(N + vec3(-wgrad.x, 0.0, -wgrad.y));
-        albedo *= 0.92 + (w1.x * 0.6 + w2.x * 0.4) * 0.16 * noiseFade;
+        // Profundidade pela onda: vale escuro, crista clara com espuma leve.
+        // Visivel de qualquer angulo, nao so contra o sol.
+        float wheight = w1.x * 0.6 + w2.x * 0.4;
+        vec3 deepCol = vec3(0.04, 0.26, 0.44);
+        vec3 shallowCol = vec3(0.22, 0.64, 0.82);
+        albedo = mix(albedo, mix(deepCol, shallowCol, wheight), noiseFade);
+        albedo += vec3(0.35, 0.45, 0.50) * smoothstep(0.74, 0.94, wheight) * 0.35 * noiseFade;
     }
 
     float hemi = N.y * 0.5 + 0.5;
