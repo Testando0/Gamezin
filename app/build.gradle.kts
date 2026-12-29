@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.redgov.gxcty"
     minSdk = 24
     targetSdk = 36
-    versionCode = 39
-    versionName = "2.7.9"
+    versionCode = 40
+    versionName = "2.7.10"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

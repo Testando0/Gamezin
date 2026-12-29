@@ -177,13 +177,14 @@ void main() {
         vec2 rp = reliefGround ? vWorldPos.xz
             : vec2(vWorldPos.x + vWorldPos.z, vWorldPos.y);
         float rScale = reliefGround ? 4.5 : 3.0;
-        float rStrength = (reliefGround ? 0.42 : 0.20) * noiseFade;
+        float rStrength = (reliefGround ? 0.80 : 0.20) * noiseFade;
         vec2 rBase = mod(rp * rScale, 192.0);
         vec3 n1 = valueNoiseGrad(rBase);
         vec3 n2 = valueNoiseGrad(mod(rp * rScale * 2.7 + 37.0, 192.0));
         vec2 grad = (n1.yz + n2.yz * 0.45) * rStrength;
         float height = n1.x * 0.7 + n2.x * 0.3;
-        albedo *= 0.94 + height * 0.12 * noiseFade;
+        albedo *= reliefGround ? (0.86 + height * 0.28 * noiseFade)
+            : (0.94 + height * 0.12 * noiseFade);
         if (reliefGround) {
             N = normalize(N + vec3(-grad.x, 0.0, -grad.y));
         } else {
