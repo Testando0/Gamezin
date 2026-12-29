@@ -92,6 +92,22 @@ float valueNoise(vec2 p) {
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
+
+// Valor + gradiente analitico (4 hashes): relevo sem amostras extras.
+vec3 valueNoiseGrad(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    vec2 du = 6.0 * f * (1.0 - f);
+    float a = hashNoSin(i);
+    float b = hashNoSin(i + vec2(1.0, 0.0));
+    float c = hashNoSin(i + vec2(0.0, 1.0));
+    float d = hashNoSin(i + vec2(1.0, 1.0));
+    float h = a + (b - a) * u.x + (c - a) * u.y + (a - b - c + d) * u.x * u.y;
+    vec2 g = du * (vec2(b - a, c - a) + (a - b - c + d) * u.yx);
+    return vec3(h, g);
+}
+
 void main() {
     vec3 N = normalize(vNormal);
     vec3 albedo = vColor;
@@ -149,6 +165,30 @@ void main() {
             float wave = sin(vWorldPos.x * 0.85 + sin(vWorldPos.z * 0.50) * 1.7);
             float band = smoothstep(0.25, 0.75, wave);
             albedo = mix(albedo, vec3(0.16, 0.20, 0.30), band * 0.55);
+        }
+    }
+
+    // Relevo procedural em duas escalas: grao fino + ondulacao media, com
+    // cavidade escurecendo (AO de micro-relevo). Luz rasante pega nas
+    // micro-irregularidades do asfalto/fachada/parede.
+    bool reliefGround = vMatKind > 0.5 && vMatKind < 1.5 && N.y > 0.9;
+    bool reliefWall = ((vMatKind > 1.5 && vMatKind < 2.5) || vMatKind < 0.5) && abs(N.y) < 0.45;
+    if (reliefGround || reliefWall) {
+        vec2 rp = reliefGround ? vWorldPos.xz
+            : vec2(vWorldPos.x + vWorldPos.z, vWorldPos.y);
+        float rScale = reliefGround ? 4.5 : 3.0;
+        float rStrength = (reliefGround ? 0.42 : 0.20) * noiseFade;
+        vec2 rBase = mod(rp * rScale, 192.0);
+        vec3 n1 = valueNoiseGrad(rBase);
+        vec3 n2 = valueNoiseGrad(mod(rp * rScale * 2.7 + 37.0, 192.0));
+        vec2 grad = (n1.yz + n2.yz * 0.45) * rStrength;
+        float height = n1.x * 0.7 + n2.x * 0.3;
+        albedo *= 0.94 + height * 0.12 * noiseFade;
+        if (reliefGround) {
+            N = normalize(N + vec3(-grad.x, 0.0, -grad.y));
+        } else {
+            vec3 tangent = normalize(vec3(-N.z, 0.0, N.x) + vec3(0.001));
+            N = normalize(N - tangent * grad.x - vec3(0.0, grad.y, 0.0));
         }
     }
 
