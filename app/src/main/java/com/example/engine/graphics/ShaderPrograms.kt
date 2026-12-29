@@ -69,6 +69,7 @@ in float vFogFactor;
 
 uniform vec3 uSunDir;
 uniform vec3 uFogColor;
+uniform float uTime;
 uniform highp vec3 uCameraPos; // highp igual ao vertex: mediump quebra o link no Mali e o mundo some
 
 out vec4 fragColor;
@@ -193,6 +194,20 @@ void main() {
         }
     }
 
+    // Agua (vidro horizontal): ondinhas animadas quebram o reflexo do sol
+    // e do ceu em brilhos dancando. Vitrine vertical fica intocada.
+    float waterSurface = 0.0;
+    if (vMatKind > 3.5 && vMatKind < 4.5 && N.y > 0.9) {
+        waterSurface = 1.0;
+        float wt = mod(uTime, 250.0);
+        vec2 wp = vWorldPos.xz;
+        vec3 w1 = valueNoiseGrad(mod(wp * 0.55 + vec2(wt * 0.22, wt * 0.13), 192.0));
+        vec3 w2 = valueNoiseGrad(mod(wp * 1.45 - vec2(wt * 0.31, wt * 0.18) + 37.0, 192.0));
+        vec2 wgrad = (w1.yz * 0.6 + w2.yz * 0.8) * 0.22 * noiseFade;
+        N = normalize(N + vec3(-wgrad.x, 0.0, -wgrad.y));
+        albedo *= 0.92 + (w1.x * 0.6 + w2.x * 0.4) * 0.16 * noiseFade;
+    }
+
     float hemi = N.y * 0.5 + 0.5;
     vec3 ambient = mix(vec3(0.34, 0.26, 0.21), vec3(0.48, 0.60, 0.88), hemi) * 0.50 * albedo;
     // Wrap lighting: volume suave em vez de face chapada (anti-2D)
@@ -227,6 +242,11 @@ void main() {
         float envWeight = glass ? 0.55 : 0.30;
         lit += (vec3(1.08, 0.74, 0.48) * spec * specStrength
             + envCol * fres * envWeight) * noiseFade;
+        // Agua: caminho largo de brilho do sol + reflexo do ceu mais presente
+        if (waterSurface > 0.5) {
+            lit += (vec3(1.08, 0.70, 0.42) * ndh8 * 0.18
+                + envCol * fres * 0.20) * noiseFade;
+        }
     }
 
     fragColor = vec4(mix(lit, uFogColor, vFogFactor), 1.0);
