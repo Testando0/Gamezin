@@ -72,6 +72,9 @@ class ModelChunk(
   val centerX: Float,
   val centerZ: Float,
   val radius: Float,
+  /** Centro Y e raio 3D reais (vertices) para o frustum culling. */
+  val centerY: Float,
+  val radius3d: Float,
 )
 
 /**
@@ -107,6 +110,8 @@ object ModelChunkBuilder {
       var vertBase = 0
       var minX = Float.MAX_VALUE
       var maxX = -Float.MAX_VALUE
+      var minY = Float.MAX_VALUE
+      var maxY = -Float.MAX_VALUE
       var minZ = Float.MAX_VALUE
       var maxZ = -Float.MAX_VALUE
 
@@ -125,8 +130,9 @@ object ModelChunkBuilder {
           val nz = src[i + 5]
           val wx = p.x + lx * c + lz * s
           val wz = p.z - lx * s + lz * c
+          val wy = ly + p.y
           verts[vCursor++] = wx
-          verts[vCursor++] = ly + p.y
+          verts[vCursor++] = wy
           verts[vCursor++] = wz
           verts[vCursor++] = nx * c + nz * s
           verts[vCursor++] = ny
@@ -137,6 +143,8 @@ object ModelChunkBuilder {
           }
           if (wx < minX) minX = wx
           if (wx > maxX) maxX = wx
+          if (wy < minY) minY = wy
+          if (wy > maxY) maxY = wy
           if (wz < minZ) minZ = wz
           if (wz > maxZ) maxZ = wz
           i += RgmModelLoader.FLOATS_PER_VERTEX
@@ -148,11 +156,17 @@ object ModelChunkBuilder {
       }
 
       val centerX = (minX + maxX) * 0.5f
+      val centerY = (minY + maxY) * 0.5f
       val centerZ = (minZ + maxZ) * 0.5f
       val radius = kotlin.math.sqrt(
         (maxX - centerX) * (maxX - centerX) + (maxZ - centerZ) * (maxZ - centerZ),
       )
-      chunks += ModelChunk(GpuMesh.uploadBatched(verts, indices), centerX, centerZ, radius)
+      val radius3d = kotlin.math.sqrt(
+        (maxX - centerX) * (maxX - centerX) +
+          (maxY - centerY) * (maxY - centerY) +
+          (maxZ - centerZ) * (maxZ - centerZ),
+      )
+      chunks += ModelChunk(GpuMesh.uploadBatched(verts, indices), centerX, centerZ, radius, centerY, radius3d)
     }
     return chunks
   }

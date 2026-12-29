@@ -161,6 +161,8 @@ class GhostCityRenderer(
   private val projMatrix = FloatArray(16)
   private val viewMatrix = FloatArray(16)
   private val viewProjMatrix = FloatArray(16)
+  private val cameraFrustum = Frustum()
+  private val lightFrustum = Frustum()
   private val viewNoTrans = FloatArray(16)
   private val viewProjNoTrans = FloatArray(16)
   private val lightViewMatrix = FloatArray(16)
@@ -359,6 +361,7 @@ class GhostCityRenderer(
     Mat4.perspective(58f, aspect, 0.25f, preset.viewDistance, projMatrix)
     Mat4.lookAt(frame.cameraPos, frame.cameraTarget, Vec3.UP, viewMatrix)
     Mat4.multiply(viewProjMatrix, projMatrix, viewMatrix)
+    cameraFrustum.update(viewProjMatrix)
 
     viewMatrix.copyInto(viewNoTrans)
     viewNoTrans[12] = 0f; viewNoTrans[13] = 0f; viewNoTrans[14] = 0f
@@ -372,6 +375,7 @@ class GhostCityRenderer(
       Mat4.lookAt(sunPos, focus, Vec3.UP, lightViewMatrix)
       Mat4.ortho(-36f, 36f, -36f, 36f, 5f, 120f, lightProjMatrix)
       Mat4.multiply(lightSpaceMatrix, lightProjMatrix, lightViewMatrix)
+      lightFrustum.update(lightSpaceMatrix)
       if (shadowFbo != 0) {
         renderShadowPass(frame)
       }
@@ -423,17 +427,15 @@ class GhostCityRenderer(
 
     GLES32.glUniformMatrix4fv(uShadowModel, 1, false, identityMatrix, 0)
     batchedStaticWorldMesh.draw()
-    // Sombras dos modelos .rgm apenas do chunk perto do jogador
+    // Sombras dos modelos .rgm: so chunks dentro do frustum da luz
     for (chunk in modelChunks) {
-      val dx = chunk.centerX - frame.player.position.x
-      val dz = chunk.centerZ - frame.player.position.z
-      val reach = chunk.radius + 130f
-      if (dx * dx + dz * dz < reach * reach) {
+      if (lightFrustum.sphereVisible(chunk.centerX, chunk.centerY, chunk.centerZ, chunk.radius3d)) {
         chunk.mesh.draw()
       }
     }
 
     for (v in frame.vehicles) {
+      if (!lightFrustum.sphereVisible(v.position.x, 0.85f, v.position.z, 3.2f)) continue
       Mat4.trs(v.position.x, 0.85f, v.position.z, 0f, v.yawDeg, 0f, 2.1f, 1.3f, 4.3f, modelMatrix)
       GLES32.glUniformMatrix4fv(uShadowModel, 1, false, modelMatrix, 0)
       cubeMesh.draw()
@@ -446,6 +448,7 @@ class GhostCityRenderer(
     skinnedThisFrame = 0
     for (npc in frame.npcs) {
       if (npc.vehicleId != null) continue // sentada: sombra e a do carro
+      if (!lightFrustum.sphereVisible(npc.position.x, npc.position.y + 0.9f, npc.position.z, 1.2f)) continue
       Mat4.trs(npc.position.x, npc.position.y + 0.9f, npc.position.z, 0f, npc.yawDeg, 0f, 0.6f, 1.7f, 0.5f, modelMatrix)
       GLES32.glUniformMatrix4fv(uShadowModel, 1, false, modelMatrix, 0)
       cubeMesh.draw()
@@ -537,7 +540,7 @@ class GhostCityRenderer(
       GLES32.glUniform1i(activeUUseVertColor, 0)
     }
 
-    // Cidades novas (modelos .rgm) com culling por distancia/neblina
+    // Cidades novas (modelos .rgm): distancia/neblina + frustum da camera
     if (modelChunks.isNotEmpty()) {
       GLES32.glUniform1i(activeUUseVertColor, 1)
       GLES32.glUniformMatrix4fv(activeUModel, 1, false, identityMatrix, 0)
@@ -545,7 +548,9 @@ class GhostCityRenderer(
         val dx = chunk.centerX - frame.cameraPos.x
         val dz = chunk.centerZ - frame.cameraPos.z
         val reach = preset.fogEnd + chunk.radius
-        if (dx * dx + dz * dz < reach * reach) {
+        if (dx * dx + dz * dz < reach * reach &&
+          cameraFrustum.sphereVisible(chunk.centerX, chunk.centerY, chunk.centerZ, chunk.radius3d)
+        ) {
           chunk.mesh.draw()
         }
       }
@@ -571,9 +576,12 @@ class GhostCityRenderer(
     for (v in frame.vehicles) {
       val dx = v.position.x - frame.cameraPos.x
       val dz = v.position.z - frame.cameraPos.z
-      if (dx * dx + dz * dz <= maxDistSq) {
-        renderVehicle(v, preset.useFastShader)
-      }
+      if (dx * dx + dz * dz > maxDistSq) continue
+      // Carro do jogador nunca e cortado; os outros so fora da tela
+      if (v.id != frame.player.vehicleId &&
+        !cameraFrustum.sphereVisible(v.position.x, v.position.y + 0.9f, v.position.z, 3.4f)
+      ) continue
+      renderVehicle(v, preset.useFastShader)
     }
 
     for (npc in frame.npcs) {
@@ -581,6 +589,7 @@ class GhostCityRenderer(
       val dz = npc.position.z - frame.cameraPos.z
       val distSq = dx * dx + dz * dz
       if (distSq > maxDistSq) continue
+      if (!cameraFrustum.sphereVisible(npc.position.x, npc.position.y + 1.0f, npc.position.z, 1.6f)) continue
       val simplified = preset.useFastShader && distSq > 484f
       renderNpc(npc, simplified)
     }
@@ -590,6 +599,7 @@ class GhostCityRenderer(
       val dz = rp.position.z - frame.cameraPos.z
       val distSq = dx * dx + dz * dz
       if (distSq > maxDistSq) continue
+      if (!cameraFrustum.sphereVisible(rp.position.x, rp.position.y + 1.0f, rp.position.z, 3.4f)) continue
       val simplified = preset.useFastShader && distSq > 484f
       renderRemotePlayer(rp, preset.useFastShader, simplified, frame.vehicles)
     }
@@ -629,6 +639,8 @@ class GhostCityRenderer(
       if (dx * dx + dz * dz > 260f * 260f) continue
       val w = zone.maxX - zone.minX
       val d = zone.maxZ - zone.minZ
+      val zoneRadius = kotlin.math.sqrt(w * w + d * d) * 0.5f
+      if (!cameraFrustum.sphereVisible(cx, zone.surfaceY, cz, zoneRadius)) continue
       val shimmer = 0.05f * sin(t * 2.6f + cx * 0.05f)
       drawPart(cubeMesh, cx, zone.surfaceY, cz, 0f, 0f, 0f, w, 0.05f, d,
         0.14f, 0.55f + shimmer, 0.78f + shimmer, MaterialKind.GLASS_STOREFRONT, 0.18f)
@@ -2229,6 +2241,7 @@ class GhostCityRenderer(
 
     for (npc in frame.npcs) {
       if (npc.vehicleId != null) continue
+      if (!cameraFrustum.sphereVisible(npc.position.x, 0.17f, npc.position.z, 1.2f)) continue
       Mat4.trs(npc.position.x, 0.17f, npc.position.z, 0f, 0f, 0f, 0.95f, 1f, 0.95f, modelMatrix)
       GLES32.glUniformMatrix4fv(uBlobModel, 1, false, modelMatrix, 0)
       GLES32.glUniform1f(uBlobAlpha, 0.30f)
@@ -2236,6 +2249,9 @@ class GhostCityRenderer(
     }
 
     for (v in frame.vehicles) {
+      if (v.id != frame.player.vehicleId &&
+        !cameraFrustum.sphereVisible(v.position.x, 0.05f, v.position.z, 3.4f)
+      ) continue
       Mat4.trs(v.position.x, 0.05f, v.position.z, 0f, v.yawDeg, 0f, 2.5f, 1f, 4.7f, modelMatrix)
       GLES32.glUniformMatrix4fv(uBlobModel, 1, false, modelMatrix, 0)
       GLES32.glUniform1f(uBlobAlpha, 0.42f)
@@ -2243,6 +2259,7 @@ class GhostCityRenderer(
     }
 
     for (rp in frame.remotePlayers) {
+      if (!cameraFrustum.sphereVisible(rp.position.x, 0.17f, rp.position.z, 3.4f)) continue
       if (rp.isInVehicle && rp.vehicleId != null) {
         continue // blob do carro real ja desenhado
       } else if (rp.isInVehicle) {
