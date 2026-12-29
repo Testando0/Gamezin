@@ -69,7 +69,7 @@ in float vFogFactor;
 
 uniform vec3 uSunDir;
 uniform vec3 uFogColor;
-uniform vec3 uCameraPos;
+uniform highp vec3 uCameraPos; // highp igual ao vertex: mediump quebra o link no Mali e o mundo some
 
 out vec4 fragColor;
 
