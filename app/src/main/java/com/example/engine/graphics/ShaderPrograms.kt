@@ -69,6 +69,7 @@ in float vFogFactor;
 
 uniform vec3 uSunDir;
 uniform vec3 uFogColor;
+uniform vec3 uCameraPos;
 
 out vec4 fragColor;
 
@@ -162,6 +163,30 @@ void main() {
     // Grade quente/saturada estilo Rio Rise
     float luma = dot(lit, vec3(0.299, 0.587, 0.114));
     lit = mix(vec3(luma), lit, 1.16) * vec3(1.04, 0.99, 0.94);
+
+    // Brilho de verniz (3 = lataria, 4 = vidro): reflexo do sol que anda
+    // com a camera + fresnel do ceu do entardecer. pow via multiplicacao.
+    if (vMatKind > 2.5 && vMatKind < 4.5) {
+        vec3 V = normalize(uCameraPos - vWorldPos);
+        vec3 H = normalize(normalize(uSunDir) + V);
+        float ndh = max(dot(N, H), 0.0);
+        float ndh2 = ndh * ndh;
+        float ndh4 = ndh2 * ndh2;
+        float ndh8 = ndh4 * ndh4;
+        float ndh16 = ndh8 * ndh8;
+        float ndh32 = ndh16 * ndh16;
+        bool glass = vMatKind > 3.5;
+        float spec = glass ? ndh32 * ndh32 : ndh32;
+        float fres = 1.0 - max(dot(N, V), 0.0);
+        fres = fres * fres * fres;
+        vec3 R = reflect(-V, N);
+        vec3 envCol = mix(vec3(0.98, 0.62, 0.42), vec3(0.35, 0.45, 0.75),
+            clamp(R.y * 0.5 + 0.5, 0.0, 1.0));
+        float specStrength = glass ? 0.85 : 0.55;
+        float envWeight = glass ? 0.55 : 0.30;
+        lit += (vec3(1.08, 0.74, 0.48) * spec * specStrength
+            + envCol * fres * envWeight) * noiseFade;
+    }
 
     fragColor = vec4(mix(lit, uFogColor, vFogFactor), 1.0);
 }
