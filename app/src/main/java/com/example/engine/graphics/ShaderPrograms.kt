@@ -72,13 +72,35 @@ uniform vec3 uFogColor;
 
 out vec4 fragColor;
 
+// Ruido procedural barato (valor, sem sin) para quebrar superficies chapadas.
+// Coordenadas com mod para nao estourar a precisao mediump longe da origem.
+float hashNoSin(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+float valueNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hashNoSin(i);
+    float b = hashNoSin(i + vec2(1.0, 0.0));
+    float c = hashNoSin(i + vec2(0.0, 1.0));
+    float d = hashNoSin(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
 void main() {
     vec3 N = normalize(vNormal);
     vec3 albedo = vColor;
     float emissive = vEmissive;
+    float noiseFade = 1.0 - vFogFactor;
 
     // Detalhe procedural barato: janelas com moldura, lajes, tijolo, asfalto
     if (vMatKind > 1.5 && vMatKind < 2.5 && abs(N.y) < 0.45) {
+        float facadeNoise = valueNoise(mod(vec2(vWorldPos.x + vWorldPos.z, vWorldPos.y) * 0.22, 192.0));
+        albedo *= 0.96 + facadeNoise * 0.08 * noiseFade;
         float wy = fract(vWorldPos.y * 0.34);
         float slab = step(wy, 0.07);
         albedo *= (1.0 - slab * 0.22);
@@ -101,18 +123,26 @@ void main() {
         albedo *= (0.92 + grain * 0.16);
         vec2 patchF = fract(vWorldPos.xz * 0.11);
         albedo *= (0.94 + step(0.7, patchF.x) * step(0.7, patchF.y) * 0.08);
+        float asphaltNoise = valueNoise(mod(vWorldPos.xz * 0.30, 192.0));
+        albedo *= 0.94 + asphaltNoise * 0.12 * noiseFade;
     } else if (vMatKind < 0.5 && abs(N.y) < 0.45) {
         float brickY = fract(vWorldPos.y * 2.2);
         float brickX = fract((vWorldPos.x + vWorldPos.z) * 1.1 + floor(vWorldPos.y * 2.2) * 0.5);
         float mortar = step(brickY, 0.08) + step(brickX, 0.05);
         albedo *= (1.0 - min(mortar, 1.0) * 0.10);
+        float wallNoise = valueNoise(mod(vec2(vWorldPos.x + vWorldPos.z, vWorldPos.y) * 0.35, 192.0));
+        albedo *= 0.95 + wallNoise * 0.10 * noiseFade;
     } else if (vMatKind > 5.5 && vMatKind < 6.5 && N.y > 0.9) {
         vec2 g = fract(vWorldPos.xz * 3.1);
         albedo *= (0.90 + step(0.82, g.x) * 0.18);
+        float grassNoise = valueNoise(mod(vWorldPos.xz * 0.20, 192.0));
+        albedo *= 0.92 + grassNoise * 0.16 * noiseFade;
     } else if (vMatKind > 6.5 && vMatKind < 7.5) {
         vec2 t = fract(vWorldPos.xz * 0.85);
         float seam = step(0.94, t.x) + step(0.94, t.y);
         albedo *= (1.0 - min(seam, 1.0) * 0.08);
+        float walkNoise = valueNoise(mod(vWorldPos.xz * 0.26, 192.0));
+        albedo *= 0.96 + walkNoise * 0.08 * noiseFade;
         // Calcadao em ondas estilo Rio (so no chao da praca/calcadas)
         if (N.y > 0.9 && vWorldPos.y < 0.30) {
             float wave = sin(vWorldPos.x * 0.85 + sin(vWorldPos.z * 0.50) * 1.7);
@@ -226,6 +256,27 @@ uniform float uShadowTexelSize;
 
 out vec4 fragColor;
 
+// Ruido procedural de valor + fbm (2 oitavas): variacao organica de superficie
+// sem textura, no lugar do hash em blocos que cintilava de longe.
+float hash21(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+}
+
+float valueNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + vec2(1.0, 0.0));
+    float c = hash21(i + vec2(0.0, 1.0));
+    float d = hash21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+float fbm(vec2 p) {
+    return valueNoise(p) * 0.65 + valueNoise(p * 2.13 + vec2(17.3, 9.1)) * 0.35;
+}
+
 vec3 sampleProceduralSky(vec3 dir) {
     float h = clamp(dir.y, -0.2, 1.0);
     vec3 zenith = vec3(0.20, 0.34, 0.68);
@@ -262,14 +313,17 @@ void main() {
     vec3 L = normalize(uSunDir);
 
     int matKind = int(vMatKind + 0.5);
+    float dist = length(uCameraPos - vWorldPos);
+    // Detalhe fino do ruido some com a distancia para nao cintilar
+    float detailFade = clamp(1.0 - (dist - 35.0) / 45.0, 0.0, 1.0);
     vec3 albedo = vColor;
     float roughness = 0.72;
     float emissiveBoost = vEmissive;
 
     if (matKind == 1) {
-        float grain = fract(sin(dot(floor(vWorldPos.xz * 6.0), vec2(12.9898, 78.233))) * 43758.5453);
-        float patchF = fract(sin(dot(floor(vWorldPos.xz * 0.22), vec2(39.3, 17.9))) * 24634.6);
-        albedo *= (0.90 + 0.16 * grain) * (0.92 + 0.14 * patchF);
+        float patchNoise = fbm(vWorldPos.xz * 0.16);
+        float grainNoise = valueNoise(vWorldPos.xz * 2.4);
+        albedo *= (0.90 + 0.20 * patchNoise) * mix(1.0, 0.94 + 0.12 * grainNoise, detailFade);
         roughness = 0.82;
     } else if (matKind == 2) {
         if (abs(N.y) < 0.45) {
@@ -290,6 +344,8 @@ void main() {
                 float seam = step(0.94, wy);
                 float balcony = step(wy, 0.10);
                 albedo *= (1.0 - seam * 0.12 - balcony * 0.16);
+                float facadeNoise = fbm(vec2(vWorldPos.x + vWorldPos.z, vWorldPos.y) * 0.22);
+                albedo *= 0.96 + 0.08 * facadeNoise;
             }
         }
     } else if (matKind == 3) {
@@ -302,10 +358,10 @@ void main() {
         emissiveBoost = max(emissiveBoost, 0.95) * pulse;
         roughness = 0.25;
     } else if (matKind == 6) {
-        float blade = fract(sin(dot(floor(vWorldPos.xz * 3.5), vec2(41.3, 19.7))) * 12734.1);
-        float patchF = 0.5 + 0.5 * sin(vWorldPos.x * 0.45 + sin(vWorldPos.z * 0.38) * 2.0);
+        float blade = valueNoise(vWorldPos.xz * 3.0);
+        float patchF = fbm(vWorldPos.xz * 0.14);
         albedo = mix(albedo * vec3(0.82, 0.95, 0.70), albedo * vec3(1.10, 1.08, 0.78), patchF);
-        albedo *= (0.93 + 0.14 * blade);
+        albedo *= mix(1.0, 0.93 + 0.14 * blade, detailFade);
         roughness = 0.90;
     } else if (matKind == 7) {
         vec2 tileUv = vWorldPos.xz * 0.85;
@@ -313,6 +369,8 @@ void main() {
         float border = step(0.94, tileFract.x) + step(0.94, tileFract.y);
         float checker = mod(floor(tileUv.x) + floor(tileUv.y), 2.0);
         albedo = albedo * (0.96 + 0.04 * checker) * (1.0 - clamp(border, 0.0, 1.0) * 0.10);
+        float walkNoise = fbm(vWorldPos.xz * 0.26);
+        albedo *= 0.96 + 0.08 * walkNoise;
         if (N.y > 0.9 && vWorldPos.y < 0.30) {
             float wave = sin(vWorldPos.x * 0.85 + sin(vWorldPos.z * 0.50) * 1.7);
             float band = smoothstep(0.20, 0.80, wave);
@@ -324,8 +382,8 @@ void main() {
         albedo *= (0.86 + 0.20 * rings);
         roughness = 0.92;
     } else if (matKind == 0) {
-        float stain = fract(sin(dot(floor(vec2(vWorldPos.x + vWorldPos.z, vWorldPos.y) * 1.7), vec2(23.7, 41.1))) * 17321.4);
-        albedo *= (0.96 + 0.07 * stain);
+        float stain = fbm(vec2(vWorldPos.x + vWorldPos.z, vWorldPos.y) * 0.35);
+        albedo *= (0.93 + 0.14 * stain);
         if (abs(N.y) < 0.45) {
             float brickY = fract(vWorldPos.y * 2.2);
             float brickX = fract((vWorldPos.x + vWorldPos.z) * 1.1 + floor(vWorldPos.y * 2.2) * 0.5);
@@ -373,7 +431,6 @@ void main() {
         + vec3(0.75, 0.82, 0.95) * clearcoat;
     litColor += albedo * emissiveBoost;
 
-    float dist = length(uCameraPos - vWorldPos);
     float fogFactor = clamp((dist - uFogStart) / max(uFogEnd - uFogStart, 1.0), 0.0, 1.0);
     vec3 finalRgb = mix(litColor, uFogColor, fogFactor);
 
