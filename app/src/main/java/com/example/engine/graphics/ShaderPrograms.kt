@@ -168,7 +168,7 @@ void main() {
 """
 
   const val SKY_FAST_FRAGMENT_SHADER = """#version 300 es
-precision mediump float;
+precision highp float;
 in vec3 vDir;
 uniform vec3 uSunDir;
 uniform float uTime;
@@ -212,7 +212,7 @@ void main() {
 
     if (dir.y > 0.02) {
         // Plano de nuvens em perspectiva; uTime com volta de 250s sem salto
-        vec2 cloudUv = dir.xz / (max(dir.y, 0.02) + 0.18) * 1.30
+        vec2 cloudUv = dir.xz / (max(dir.y, 0.02) + 0.12) * 1.30
             + vec2(uTime * 0.008, uTime * 0.004) + vec2(2.0, 0.7);
         float warpX = fbm(cloudUv * 0.8 + 7.3);
         float warpY = fbm(cloudUv * 0.8 + vec2(1.9, 4.2));
@@ -220,7 +220,7 @@ void main() {
         float dens = fbm(warped * 1.5);
         // Densidade deslocada p/ o sol: borda acende, miolo fica em sombra
         float densSun = fbm((warped + vec2(0.35, -0.55)) * 1.5);
-        float cloud = smoothstep(0.47, 0.72, dens) * smoothstep(0.02, 0.20, dir.y);
+        float cloud = smoothstep(0.42, 0.68, dens) * smoothstep(0.005, 0.09, dir.y);
         float light = clamp(0.45 + (dens - densSun) * 3.4, 0.0, 1.0);
         float core = smoothstep(0.58, 0.88, dens);
         vec3 shadowCol = vec3(0.34, 0.28, 0.47);
