@@ -174,7 +174,7 @@ uniform vec3 uSunDir;
 uniform float uTime;
 out vec4 fragColor;
 
-// Nuvens procedurais baratas (mesmo ruido de valor do mundo LEVE, sem sin)
+// Nuvens realistas baratas: fbm de 4 oitavas + luz amostrada na direcao do sol
 float hashNoSin(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
     p3 += dot(p3, p3.yzx + 33.33);
@@ -192,6 +192,17 @@ float valueNoise(vec2 p) {
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
+float fbm(vec2 p) {
+    float s = valueNoise(p) * 0.5;
+    p = p * 2.03 + 11.7;
+    s += valueNoise(p) * 0.25;
+    p = p * 2.01 + 5.3;
+    s += valueNoise(p) * 0.125;
+    p = p * 2.02 + 3.1;
+    s += valueNoise(p) * 0.0625;
+    return s / 0.9375;
+}
+
 void main() {
     vec3 dir = normalize(vDir);
     float h = clamp(dir.y, 0.0, 1.0);
@@ -199,21 +210,30 @@ void main() {
     sky = mix(sky, vec3(0.96, 0.48, 0.52), (1.0 - h) * (1.0 - h) * 0.45);
     float sunDot = max(dot(dir, uSunDir), 0.0);
 
-    // Nuvens em 2 oitavas derivando devagar, acesas pelo sol do entardecer.
-    // uTime vem com volta de 250s (deslocamento inteiro) p/ nao perder precisao.
-    if (dir.y > 0.03) {
-        vec2 cloudUv = dir.xz / (dir.y + 0.25) * 1.4 + vec2(uTime * 0.008, uTime * 0.004);
-        float n = valueNoise(cloudUv * 2.2) * 0.65 + valueNoise(cloudUv * 4.5) * 0.35;
-        float cloud = smoothstep(0.56, 0.80, n) * smoothstep(0.03, 0.22, dir.y);
-        vec3 cloudShadow = vec3(0.62, 0.52, 0.62);
-        vec3 cloudLit = vec3(1.0, 0.78, 0.70);
-        vec3 cloudCol = mix(cloudShadow, cloudLit, clamp(sunDot * 1.4, 0.0, 1.0));
-        sky = mix(sky, cloudCol, cloud * 0.55);
+    if (dir.y > 0.02) {
+        // Plano de nuvens em perspectiva; uTime com volta de 250s sem salto
+        vec2 cloudUv = dir.xz / (max(dir.y, 0.02) + 0.18) * 1.30
+            + vec2(uTime * 0.008, uTime * 0.004) + vec2(2.0, 0.7);
+        float warpX = fbm(cloudUv * 0.8 + 7.3);
+        float warpY = fbm(cloudUv * 0.8 + vec2(1.9, 4.2));
+        vec2 warped = cloudUv + (vec2(warpX, warpY) - 0.5) * 0.55;
+        float dens = fbm(warped * 1.5);
+        // Densidade deslocada p/ o sol: borda acende, miolo fica em sombra
+        float densSun = fbm((warped + vec2(0.35, -0.55)) * 1.5);
+        float cloud = smoothstep(0.47, 0.72, dens) * smoothstep(0.02, 0.20, dir.y);
+        float light = clamp(0.45 + (dens - densSun) * 3.4, 0.0, 1.0);
+        float core = smoothstep(0.58, 0.88, dens);
+        vec3 shadowCol = vec3(0.34, 0.28, 0.47);
+        vec3 midCol = vec3(0.86, 0.55, 0.56);
+        vec3 litCol = vec3(1.08, 0.88, 0.68);
+        vec3 cloudCol = mix(shadowCol, midCol, light);
+        cloudCol = mix(cloudCol, litCol, light * smoothstep(0.3, 0.9, sunDot));
+        cloudCol *= 1.0 - 0.38 * core * (1.0 - light);
+        sky = mix(sky, cloudCol, cloud * (0.72 + 0.28 * core));
     }
 
-    sky += vec3(1.0, 0.62, 0.34) * (sunDot * sunDot * sunDot * 0.55);
-    // Disco do sol definido, igual ao ceu dos perfis altos
-    sky += vec3(1.0, 0.82, 0.58) * smoothstep(0.996, 0.9992, sunDot);
+    sky += vec3(1.0, 0.62, 0.34) * (sunDot * sunDot * sunDot * 0.45);
+    sky += vec3(1.0, 0.85, 0.62) * smoothstep(0.9975, 0.9993, sunDot) * 0.9;
     fragColor = vec4(sky, 1.0);
 }
 """
