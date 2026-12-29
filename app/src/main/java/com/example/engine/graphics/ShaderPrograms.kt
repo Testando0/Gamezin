@@ -237,17 +237,27 @@ void main() {
         float ndh8 = ndh4 * ndh4;
         float ndh16 = ndh8 * ndh8;
         float ndh32 = ndh16 * ndh16;
-        bool glass = vMatKind > 3.5;
+        // Corpo do carro e um material so: separar pela cor gravada.
+        // Vidro quase branco-azulado, plastico/pneu cinza escuro, resto pintura.
+        float carLum = dot(albedo, vec3(0.299, 0.587, 0.114));
+        float carSat = max(albedo.r, max(albedo.g, albedo.b))
+            - min(albedo.r, min(albedo.g, albedo.b));
+        bool carGlass = vMatKind < 3.5 && albedo.b - albedo.r > 0.03
+            && carLum > 0.88 && carSat < 0.13;
+        bool carTrim = vMatKind < 3.5 && carLum < 0.30 && carSat < 0.08;
+        bool glass = vMatKind > 3.5 || carGlass;
         float spec = glass ? ndh32 * ndh32 : ndh32;
         float fres = 1.0 - max(dot(N, V), 0.0);
         fres = fres * fres * fres;
         vec3 R = reflect(-V, N);
         vec3 envCol = mix(vec3(0.98, 0.62, 0.42), vec3(0.35, 0.45, 0.75),
             clamp(R.y * 0.5 + 0.5, 0.0, 1.0));
-        float specStrength = glass ? 0.85 : 0.55;
-        float envWeight = glass ? 0.55 : 0.30;
+        float specStrength = carTrim ? 0.05 : (glass ? 0.95 : 0.65);
+        float envWeight = carTrim ? 0.0 : (glass ? 0.65 : 0.40);
+        float envBase = carTrim ? 0.0 : (glass ? 0.30 : 0.12);
+        if (carGlass) lit = mix(lit, vec3(0.08, 0.12, 0.18), 0.55 * noiseFade);
         lit += (vec3(1.08, 0.74, 0.48) * spec * specStrength
-            + envCol * fres * envWeight) * noiseFade;
+            + envCol * (envBase + fres * envWeight)) * noiseFade;
         // Agua: caminho largo de brilho do sol + reflexo do ceu mais presente
         if (waterSurface > 0.5) {
             lit += (vec3(1.08, 0.70, 0.42) * ndh8 * 0.18
@@ -496,7 +506,18 @@ void main() {
             }
         }
     } else if (matKind == 3) {
-        roughness = 0.18;
+        // Separar vidro/plastico/pintura pela cor gravada no modelo
+        float carLum = dot(albedo, vec3(0.299, 0.587, 0.114));
+        float carSat = max(albedo.r, max(albedo.g, albedo.b))
+            - min(albedo.r, min(albedo.g, albedo.b));
+        if (albedo.b - albedo.r > 0.03 && carLum > 0.88 && carSat < 0.13) {
+            albedo = vec3(0.08, 0.12, 0.18);
+            roughness = 0.06;
+        } else if (carLum < 0.30 && carSat < 0.08) {
+            roughness = 0.85;
+        } else {
+            roughness = 0.14;
+        }
     } else if (matKind == 4) {
         roughness = 0.08;
         emissiveBoost = max(emissiveBoost, 0.12);
@@ -563,8 +584,10 @@ void main() {
         vec3 R = reflect(-V, N);
         float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0);
         vec3 envCol = sampleProceduralSky(R);
-        float reflWeight = (matKind == 3) ? 0.55 : (matKind == 4 ? 0.65 : 0.18);
-        reflectionTerm = envCol * fresnel * reflWeight;
+        float reflWeight = (matKind == 3) ? 0.65 : (matKind == 4 ? 0.75 : 0.18);
+        float reflBase = (matKind == 3) ? (roughness < 0.10 ? 0.35 : (roughness > 0.5 ? 0.0 : 0.16))
+            : (matKind == 4 ? 0.30 : 0.0);
+        reflectionTerm = envCol * (reflBase + fresnel * reflWeight);
     }
 
     float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.16;

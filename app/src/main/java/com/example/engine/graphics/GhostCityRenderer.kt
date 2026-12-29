@@ -1029,7 +1029,7 @@ class GhostCityRenderer(
           v.wheelSpinDeg, v.yawDeg + steer, 0f, 1f, 1f, 1f, 1f, 1f, 1f, MaterialKind.MATTE_PLASTER, 0f)
       }
       GLES32.glUniform1i(activeUUseVertColor, 0)
-      if (!fastMode) {
+      run {
         fun lightPart(lx: Float, ly: Float, lz: Float, sx: Float, sy: Float, r: Float, g: Float, b: Float, emissive: Float) {
           drawPart(cubeMesh, v.position.x + lx * cosW + lz * sinW, v.position.y + ly,
             v.position.z - lx * sinW + lz * cosW, 0f, v.yawDeg, 0f, sx, sy, 0.07f,
@@ -1041,7 +1041,7 @@ class GhostCityRenderer(
         lightPart(-0.58f, 0.64f, -frontZ, 0.34f, 0.15f, 1.0f, 0.16f, 0.16f, 0.75f)
         lightPart(0.58f, 0.64f, -frontZ, 0.34f, 0.15f, 1.0f, 0.16f, 0.16f, 0.75f)
         // Giroflex piscando: policia/ambulancia/bombeiros
-        if (v.kind == VehicleKind.POLICE || v.kind == VehicleKind.AMBULANCE || v.kind == VehicleKind.FIRETRUCK) {
+        if (v.kind == VehicleKind.AMBULANCE || v.kind == VehicleKind.FIRETRUCK) { // policia Quaternius ja tem giroflex no modelo
           val phase = sin(frameTimeSec * 9f) > 0f
           val topY = spec.groundClearance + spec.height + 0.07f
           lightPart(-0.34f, topY, 0.1f, 0.55f, 0.14f,
@@ -1049,11 +1049,9 @@ class GhostCityRenderer(
           lightPart(0.34f, topY, 0.1f, 0.55f, 0.14f,
             if (phase) 0.20f else 0.25f, 0.35f, if (phase) 0.45f else 1.0f, if (phase) 0.35f else 1.3f)
         }
-        if (v.kind == VehicleKind.TAXI_SEDAN) {
-          val topY = spec.groundClearance + spec.height + 0.08f
-          lightPart(0f, topY, -0.1f, 0.62f, 0.18f, 1.0f, 0.85f, 0.25f, 0.65f)
-        }
+        // taxi Quaternius ja tem letreiro no modelo; sem caixa duplicada
         // 2.4: halo dos farois + faixa de lanterna nos modelos novos
+        if (!fastMode) {
         val glowR = if (v.kind == VehicleKind.RACE_FUTURE) 0.55f else 1.0f
         val glowG = if (v.kind == VehicleKind.RACE_FUTURE) 0.90f else 0.92f
         for (side in -1..1 step 2) {
@@ -1075,6 +1073,7 @@ class GhostCityRenderer(
           drawPart(cubeMesh, v.position.x, v.position.y + 0.07f, v.position.z,
             0f, v.yawDeg, 0f, spec.width * 0.92f, 0.05f, spec.length * 0.92f,
             0.15f, 0.85f, 1.0f, MaterialKind.EMISSIVE_NEON, 0.55f)
+        }
         }
       }
       // 2.4: chama de nitro. O renderer nao sabe se o nitro esta ativo
