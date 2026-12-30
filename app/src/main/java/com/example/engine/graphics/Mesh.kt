@@ -124,10 +124,15 @@ class GpuMesh(
 }
 
 /**
- * Bakes all static Redland architecture (ground, plaza, monument plinth, buildings, shops,
- * flower planters, tree trunks/canopies, streetlamp poles/bulbs) into ONE single GPU VBO
- * to eliminate ~130 draw calls per frame on entry-level GPUs like Galaxy A14.
+ * Bakes static Redland architecture into GPU chunks of 64m so the renderer
+ * can frustum/distance-cull whole blocks behind the camera (invisible cut,
+ * biggest LEVE win) instead of drawing the whole city every frame.
  */
+class StaticChunk(
+  val mesh: GpuMesh,
+  val centerX: Float, val centerY: Float, val centerZ: Float,
+  val radius: Float,
+)
 object StaticWorldBatchBuilder {
   private val unitCubeVerts = floatArrayOf(
     // Front (+Z)
@@ -162,19 +167,15 @@ object StaticWorldBatchBuilder {
     -0.5f, -0.5f,  0.5f, 0f, -1f, 0f, 0f, 1f,
   )
 
-  fun build(world: GhostCityWorld): GpuMesh {
-    val totalBoxes =
-      world.staticBoxes.size +
-        world.treePositions.size * 5 +
-        world.flowerPlanterPositions.size * 6 +
-        world.lampPositions.size * 4
+  private data class BoxSpec(
+    val tx: Float, val ty: Float, val tz: Float,
+    val sx: Float, val sy: Float, val sz: Float,
+    val r: Float, val g: Float, val b: Float,
+    val mat: MaterialKind, val emissive: Float, val yawDeg: Float,
+  )
 
-    val verts = FloatArray(totalBoxes * 24 * 13)
-    val indices = IntArray(totalBoxes * 36)
-    var vCursor = 0
-    var iCursor = 0
-    var vertBase = 0
-
+  fun build(world: GhostCityWorld): List<StaticChunk> {
+    val boxes = ArrayList<BoxSpec>()
     fun appendBox(
       tx: Float, ty: Float, tz: Float,
       sx: Float, sy: Float, sz: Float,
@@ -182,47 +183,7 @@ object StaticWorldBatchBuilder {
       mat: MaterialKind,
       emissive: Float = 0f,
       yawDeg: Float = 0f,
-    ) {
-      val rad = yawDeg * (PI.toFloat() / 180f)
-      val c = cos(rad)
-      val s = sin(rad)
-      val matF = mat.shaderId.toFloat()
-
-      for (v in 0 until 24) {
-        val o = v * 8
-        val lx = unitCubeVerts[o] * sx
-        val ly = unitCubeVerts[o + 1] * sy
-        val lz = unitCubeVerts[o + 2] * sz
-        val nx = unitCubeVerts[o + 3]
-        val ny = unitCubeVerts[o + 4]
-        val nz = unitCubeVerts[o + 5]
-
-        verts[vCursor++] = tx + lx * c + lz * s
-        verts[vCursor++] = ty + ly
-        verts[vCursor++] = tz - lx * s + lz * c
-        verts[vCursor++] = nx * c + nz * s
-        verts[vCursor++] = ny
-        verts[vCursor++] = -nx * s + nz * c
-        verts[vCursor++] = unitCubeVerts[o + 6]
-        verts[vCursor++] = unitCubeVerts[o + 7]
-        verts[vCursor++] = r
-        verts[vCursor++] = g
-        verts[vCursor++] = b
-        verts[vCursor++] = matF
-        verts[vCursor++] = emissive
-      }
-
-      for (face in 0 until 6) {
-        val fb = vertBase + face * 4
-        indices[iCursor++] = fb
-        indices[iCursor++] = fb + 1
-        indices[iCursor++] = fb + 2
-        indices[iCursor++] = fb
-        indices[iCursor++] = fb + 2
-        indices[iCursor++] = fb + 3
-      }
-      vertBase += 24
-    }
+    ) { boxes.add(BoxSpec(tx, ty, tz, sx, sy, sz, r, g, b, mat, emissive, yawDeg)) }
 
     for (box in world.staticBoxes) {
       appendBox(
@@ -265,7 +226,72 @@ object StaticWorldBatchBuilder {
       appendBox(l.x, 4.60f, l.z, 0.56f, 0.12f, 0.56f, 0.14f, 0.16f, 0.20f, MaterialKind.CAR_METALLIC)
     }
 
-    return GpuMesh.uploadBatched(verts, indices)
+    // Agrupa em celulas de 64m; caixa grande (chao/rua) entra na celula do
+    // centro e o raio conservador da esfera garante que nunca some da tela.
+    val cell = 64f
+    val groups = boxes.groupBy {
+      Pair(kotlin.math.floor(it.tx / cell).toInt(), kotlin.math.floor(it.tz / cell).toInt())
+    }
+    return groups.values.map { group ->
+      val verts = FloatArray(group.size * 24 * 13)
+      val indices = IntArray(group.size * 36)
+      var vCursor = 0
+      var iCursor = 0
+      var vertBase = 0
+      var minX = Float.MAX_VALUE; var minY = Float.MAX_VALUE; var minZ = Float.MAX_VALUE
+      var maxX = -Float.MAX_VALUE; var maxY = -Float.MAX_VALUE; var maxZ = -Float.MAX_VALUE
+      for (box in group) {
+        val rad = box.yawDeg * (PI.toFloat() / 180f)
+        val c = cos(rad)
+        val s = sin(rad)
+        val matF = box.mat.shaderId.toFloat()
+        for (v in 0 until 24) {
+          val o = v * 8
+          val lx = unitCubeVerts[o] * box.sx
+          val ly = unitCubeVerts[o + 1] * box.sy
+          val lz = unitCubeVerts[o + 2] * box.sz
+          val nx = unitCubeVerts[o + 3]
+          val ny = unitCubeVerts[o + 4]
+          val nz = unitCubeVerts[o + 5]
+          val px = box.tx + lx * c + lz * s
+          val py = box.ty + ly
+          val pz = box.tz - lx * s + lz * c
+          if (px < minX) minX = px; if (px > maxX) maxX = px
+          if (py < minY) minY = py; if (py > maxY) maxY = py
+          if (pz < minZ) minZ = pz; if (pz > maxZ) maxZ = pz
+          verts[vCursor++] = px
+          verts[vCursor++] = py
+          verts[vCursor++] = pz
+          verts[vCursor++] = nx * c + nz * s
+          verts[vCursor++] = ny
+          verts[vCursor++] = -nx * s + nz * c
+          verts[vCursor++] = unitCubeVerts[o + 6]
+          verts[vCursor++] = unitCubeVerts[o + 7]
+          verts[vCursor++] = box.r
+          verts[vCursor++] = box.g
+          verts[vCursor++] = box.b
+          verts[vCursor++] = matF
+          verts[vCursor++] = box.emissive
+        }
+        for (face in 0 until 6) {
+          val fb = vertBase + face * 4
+          indices[iCursor++] = fb
+          indices[iCursor++] = fb + 1
+          indices[iCursor++] = fb + 2
+          indices[iCursor++] = fb
+          indices[iCursor++] = fb + 2
+          indices[iCursor++] = fb + 3
+        }
+        vertBase += 24
+      }
+      val cx = (minX + maxX) * 0.5f
+      val cy = (minY + maxY) * 0.5f
+      val cz = (minZ + maxZ) * 0.5f
+      val radius = sqrt(
+        (maxX - cx) * (maxX - cx) + (maxY - cy) * (maxY - cy) + (maxZ - cz) * (maxZ - cz)
+      )
+      StaticChunk(GpuMesh.uploadBatched(verts, indices), cx, cy, cz, radius)
+    }
   }
 }
 

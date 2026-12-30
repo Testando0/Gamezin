@@ -111,7 +111,7 @@ class GhostCityRenderer(
   private var uPostSunVis = -1
 
   // GPU Meshes
-  private lateinit var batchedStaticWorldMesh: GpuMesh
+  private var staticWorldChunks: List<StaticChunk> = emptyList()
   private var modelChunks: List<ModelChunk> = emptyList()
   private lateinit var cubeMesh: GpuMesh
   private lateinit var sphereMesh: GpuMesh
@@ -214,7 +214,7 @@ class GhostCityRenderer(
     // swaps immediately well inside Android's 1000ms SurfaceSyncGroup window.
     ensureFastShaders()
 
-    batchedStaticWorldMesh = StaticWorldBatchBuilder.build(world)
+    staticWorldChunks = StaticWorldBatchBuilder.build(world)
     modelChunks = ModelChunkBuilder.build(context, world.modelPlacements)
     carMeshes = CarModelCatalog.specs.mapNotNull { (key, spec) ->
       val body = RgmModelLoader.load(context, spec.bodyModel)?.let { GpuMesh.uploadBatched(it.vertices, it.indices) }
@@ -428,7 +428,11 @@ class GhostCityRenderer(
     GLES32.glUniformMatrix4fv(uShadowLightMat, 1, false, lightSpaceMatrix, 0)
 
     GLES32.glUniformMatrix4fv(uShadowModel, 1, false, identityMatrix, 0)
-    batchedStaticWorldMesh.draw()
+    for (chunk in staticWorldChunks) {
+      if (lightFrustum.sphereVisible(chunk.centerX, chunk.centerY, chunk.centerZ, chunk.radius)) {
+        chunk.mesh.draw()
+      }
+    }
     // Sombras dos modelos .rgm: so chunks dentro do frustum da luz
     for (chunk in modelChunks) {
       if (lightFrustum.sphereVisible(chunk.centerX, chunk.centerY, chunk.centerZ, chunk.radius3d)) {
@@ -540,7 +544,17 @@ class GhostCityRenderer(
     } else {
       GLES32.glUniform1i(activeUUseVertColor, 1)
       GLES32.glUniformMatrix4fv(activeUModel, 1, false, identityMatrix, 0)
-      batchedStaticWorldMesh.draw()
+      // Cortes invisiveis: bloco atras da camera ou alem da neblina nao desenha
+      for (chunk in staticWorldChunks) {
+        val dx = chunk.centerX - frame.cameraPos.x
+        val dz = chunk.centerZ - frame.cameraPos.z
+        val reach = preset.fogEnd + chunk.radius
+        if (dx * dx + dz * dz < reach * reach &&
+          cameraFrustum.sphereVisible(chunk.centerX, chunk.centerY, chunk.centerZ, chunk.radius)
+        ) {
+          chunk.mesh.draw()
+        }
+      }
       GLES32.glUniform1i(activeUUseVertColor, 0)
     }
 
@@ -572,11 +586,16 @@ class GhostCityRenderer(
     drawPart(torusMesh, 0f, 3.65f, mz, 0f, -24f, -28f, 4.95f, 4.95f, 4.95f, 0.94f, 0.94f, 0.96f, MaterialKind.CAR_METALLIC, 0.18f)
 
     frameTimeSec = frame.elapsedTime
-    renderAnimatedFountain(frame.elapsedTime, preset.useFastShader)
+    val fountainDx = world.fountainCenter.x - frame.cameraPos.x
+    val fountainDz = world.fountainCenter.z - frame.cameraPos.z
+    if (fountainDx * fountainDx + fountainDz * fountainDz < 120f * 120f) {
+      renderAnimatedFountain(frame.elapsedTime, preset.useFastShader)
+    }
     renderWaterSurfaces(frame)
     renderElevator(frame)
 
-    val maxDistSq = preset.viewDistance * preset.viewDistance
+    val entityDist = if (preset.useFastShader) 115f else preset.viewDistance
+    val maxDistSq = entityDist * entityDist
     for (v in frame.vehicles) {
       val dx = v.position.x - frame.cameraPos.x
       val dz = v.position.z - frame.cameraPos.z
@@ -2229,6 +2248,9 @@ class GhostCityRenderer(
 
     for (npc in frame.npcs) {
       if (npc.vehicleId != null) continue
+      val ndx = npc.position.x - frame.cameraPos.x
+      val ndz = npc.position.z - frame.cameraPos.z
+      if (ndx * ndx + ndz * ndz > 70f * 70f) continue
       if (!cameraFrustum.sphereVisible(npc.position.x, 0.17f, npc.position.z, 1.2f)) continue
       Mat4.trs(npc.position.x, 0.17f, npc.position.z, 0f, 0f, 0f, 0.95f, 1f, 0.95f, modelMatrix)
       GLES32.glUniformMatrix4fv(uBlobModel, 1, false, modelMatrix, 0)
@@ -2237,6 +2259,9 @@ class GhostCityRenderer(
     }
 
     for (v in frame.vehicles) {
+      val vdx = v.position.x - frame.cameraPos.x
+      val vdz = v.position.z - frame.cameraPos.z
+      if (v.id != frame.player.vehicleId && vdx * vdx + vdz * vdz > 70f * 70f) continue
       if (v.id != frame.player.vehicleId &&
         !cameraFrustum.sphereVisible(v.position.x, 0.05f, v.position.z, 3.4f)
       ) continue
